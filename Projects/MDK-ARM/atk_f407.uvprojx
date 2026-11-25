@@ -550,26 +550,6 @@
           <GroupName>Motor</GroupName>
           <Files>
             <File>
-              <FileName>Motor_Key.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\Motor\Motor_Key.c</FilePath>
-            </File>
-            <File>
-              <FileName>Motor_Key.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Motor\Motor_Key.h</FilePath>
-            </File>
-            <File>
-              <FileName>Motor_USART.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\Motor\Motor_USART.c</FilePath>
-            </File>
-            <File>
-              <FileName>Motor_USART.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Motor\Motor_USART.h</FilePath>
-            </File>
-            <File>
               <FileName>PMSM.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\Motor\PMSM.c</FilePath>
@@ -610,16 +590,6 @@
               <FilePath>..\..\Motor\ADC.h</FilePath>
             </File>
             <File>
-              <FileName>BLDC_TIM.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\Motor\BLDC_TIM.c</FilePath>
-            </File>
-            <File>
-              <FileName>BLDC_TIM.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Motor\BLDC_TIM.h</FilePath>
-            </File>
-            <File>
               <FileName>PID.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\Motor\PID.c</FilePath>
@@ -640,16 +610,6 @@
               <FilePath>..\..\Motor\FOC.h</FilePath>
             </File>
             <File>
-              <FileName>SMO.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\Motor\SMO.c</FilePath>
-            </File>
-            <File>
-              <FileName>SMO.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Motor\SMO.h</FilePath>
-            </File>
-            <File>
               <FileName>motor_protection.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\..\Motor\motor_protection.c</FilePath>
@@ -668,26 +628,6 @@
               <FileName>Motor_State.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\..\Motor\Motor_State.h</FilePath>
-            </File>
-            <File>
-              <FileName>Motor_PID_Tuner.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\Motor\Motor_PID_Tuner.c</FilePath>
-            </File>
-            <File>
-              <FileName>Motor_PID_Tuner.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Motor\Motor_PID_Tuner.h</FilePath>
-            </File>
-            <File>
-              <FileName>Motor_Identify.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\..\Motor\Motor_Identify.c</FilePath>
-            </File>
-            <File>
-              <FileName>Motor_Identify.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\..\Motor\Motor_Identify.h</FilePath>
             </File>
             <File>
               <FileName>Motor_CAN.c</FileName>

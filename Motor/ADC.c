@@ -13,6 +13,7 @@ MotorADC_RawTypeDef ADC_Raw;
 uint16_t g_adc_dma_buf[2] = {0}; // 母线电压、温度
 
 /* 10kHz快速控制中断执行时间和占用率，供Keil Watch观察 */
+volatile uint32_t g_adc_seq = 0U;
 volatile uint32_t g_fast_cycles = 0U;
 volatile uint32_t g_fast_cycles_max = 0U;
 volatile float g_fast_load_percent = 0.0f;
@@ -67,8 +68,8 @@ void Motor_ADC_RCC_GPIO_DMA_Init(void)
     __HAL_LINKDMA(&hadc1, DMA_Handle, hdma_adc1); // 温度、母线电压用DMA搬运，ADC1规则组的DMA句柄hdma_adc1与ADC1句柄hadc1关联
 
     /* 中断优先级 */
-    HAL_NVIC_SetPriority(DMA2_Stream0_IRQn, 2, 0);
-    HAL_NVIC_EnableIRQ(DMA2_Stream0_IRQn);
+    // HAL_NVIC_SetPriority(DMA2_Stream0_IRQn, 2, 0);
+    // HAL_NVIC_EnableIRQ(DMA2_Stream0_IRQn);
     HAL_NVIC_SetPriority(ADC_IRQn, 1, 0); /* ADC注入中断优先级最高，电流环入口 */
     HAL_NVIC_EnableIRQ(ADC_IRQn);
 }
@@ -224,10 +225,9 @@ void ADC_IRQHandler(void)
 {
     uint32_t start_cycles = DWT->CYCCNT;
     uint32_t cycles;
+    g_adc_seq++;
 
     HAL_ADC_IRQHandler(&hadc1);
-    HAL_ADC_IRQHandler(&hadc2);
-    HAL_ADC_IRQHandler(&hadc3);
 
     cycles = DWT->CYCCNT - start_cycles;
     g_fast_cycles = cycles;

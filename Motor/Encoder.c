@@ -4,6 +4,8 @@
 TIM_HandleTypeDef htim3;
 
 volatile float g_encoder_elec_angle = 0.0f;//变量名代替函数读取角度
+volatile int32_t g_encoder_cnt_total = 0;  // 累计多圈脉冲数（供Watch/上位机读取）
+volatile uint32_t g_encoder_z_cnt = 0U;    // Z相上升沿触发次数（供手转核验）
 
 /* 多圈位置相关变量 */
 static int32_t cnt_last = 0;   // 上一次的CNT值
@@ -59,10 +61,10 @@ void Encoder_Init(void)
     HAL_TIM_Encoder_Init(&htim3, &sConfig);
 
     /* 定时器中断等间隔采样位置和速度 */
-    HAL_NVIC_SetPriority(TIM3_IRQn, 2, 0);
+    HAL_NVIC_SetPriority(TIM3_IRQn, 3, 0);
     HAL_NVIC_EnableIRQ(TIM3_IRQn);
-    /* Z 相 EXTI 中断 */
-    HAL_NVIC_SetPriority(EXTI9_5_IRQn, 2, 0);
+    /* Z 相 EXTI 中断（GROUP_4下抢占优先级3） */
+    HAL_NVIC_SetPriority(EXTI9_5_IRQn, 3, 0);
     HAL_NVIC_EnableIRQ(EXTI9_5_IRQn);
 
     //  __HAL_TIM_ENABLE_IT(&htim3, TIM_IT_UPDATE);
@@ -79,25 +81,24 @@ void EXTI9_5_IRQHandler(void)
     HAL_GPIO_EXTI_IRQHandler(Encoder_Z_Pin);
 }
 
-/* Z 相中断回调：触发时标记零位，可在此做计数器清零，消除累计误差 */
+/* Z 相中断回调：记录Z相脉冲次数，并在开机首次触发时记录机械零偏 */
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
     if (GPIO_Pin == Encoder_Z_Pin)
     {
+        g_encoder_z_cnt++;
         if (z_phase_found == 0) /* 只有开机第一次找机械零点时执行 */
         {
             // 记录此时的CNT作为零点偏置
             cnt_offset = __HAL_TIM_GetCounter(&htim3);
             // 同步清零多圈累计位置
             cnt_total = 0;         // 绝对位置
+            g_encoder_cnt_total = 0;
             cnt_last = cnt_offset; // 上次位置
             angle_last = 0.0f;     // 同步刷新速度计算的历史角度，防止速度计算突变
 
-            /* 3. 标记为已找到，后续运转中不再干预角度 */
+            /* 标记为已找到，后续运转中不再干预角度，但保留中断以持续统计 g_encoder_z_cnt */
             z_phase_found = 1;
-
-            /* 4. 关闭 Z 相外部中断，彻底杜绝运转中的角度突变 */
-            HAL_NVIC_DisableIRQ(EXTI9_5_IRQn);
         }
     }
 }
@@ -135,6 +136,7 @@ void Encoder_CNT_Update_MultiTurn(void)
     else if (cnt_delta < -2000) // 差值过大(<-2000)，说明是正转溢出(从3999越界到了0)
         cnt_delta = 4000 + cnt_delta;
     cnt_total = cnt_total + cnt_delta; // 累加多圈得编码器绝对位置
+    g_encoder_cnt_total = cnt_total;
     cnt_last = cnt_now;                // 保存本次值供下次使用
 }
 

@@ -56,10 +56,6 @@ virtualFolder:
           folders: []
     - name: Motor
       files:
-        - path: ../../Motor/Motor_Key.c
-        - path: ../../Motor/Motor_Key.h
-        - path: ../../Motor/Motor_USART.c
-        - path: ../../Motor/Motor_USART.h
         - path: ../../Motor/PMSM.c
         - path: ../../Motor/PMSM.h
         - path: ../../Motor/PMSM_TIM.c
@@ -68,22 +64,14 @@ virtualFolder:
         - path: ../../Motor/Encoder.h
         - path: ../../Motor/ADC.c
         - path: ../../Motor/ADC.h
-        - path: ../../Motor/BLDC_TIM.c
-        - path: ../../Motor/BLDC_TIM.h
         - path: ../../Motor/PID.c
         - path: ../../Motor/PID.h
         - path: ../../Motor/FOC.c
         - path: ../../Motor/FOC.h
-        - path: ../../Motor/SMO.c
-        - path: ../../Motor/SMO.h
         - path: ../../Motor/motor_protection.c
         - path: ../../Motor/motor_protection.h
         - path: ../../Motor/Motor_State.c
         - path: ../../Motor/Motor_State.h
-        - path: ../../Motor/Motor_PID_Tuner.c
-        - path: ../../Motor/Motor_PID_Tuner.h
-        - path: ../../Motor/Motor_Identify.c
-        - path: ../../Motor/Motor_Identify.h
         - path: ../../Motor/Motor_CAN.c
         - path: ../../Motor/Motor_CAN.h
       folders: []

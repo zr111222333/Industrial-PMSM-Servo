@@ -110,57 +110,53 @@ void PMSM_PWM_Duty_Set(uint16_t u_duty, uint16_t v_duty, uint16_t w_duty)
     __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_3, w_duty);
 }
 
-// 启动所有PWM输出 : 三相互补通道 + CH4
+// 仅启动 TIM1_CH4 作为 10kHz ADC 注入触发源，功率桥保持关断
+void PMSM_ADC_Trigger_Start(void)
+{
+    HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_4);
+}
+
+// 启动三相功率桥互补PWM输出（保持CH4触发运行）
 void PMSM_PWM_Start(void)
 {
-    //保持开启SD引脚
     s_driver_enable_requested = 0U;
     HAL_GPIO_WritePin(MOTOR_DRIVER_SD_PORT, MOTOR_DRIVER_SD_PIN, MOTOR_DRIVER_SD_DISABLE);
-    //上桥臂
-    // HAL_TIM_OC_Start------Init 用什么模式，Start 就用什么前缀
+    // 确保 ADC 注入触发通道持续开启
+    HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_4);
+    // 上桥臂
     HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_1);
     HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_2);
     HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_3);
-    //ADC Injected 提供触发采样
-    HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_4);
-    //下桥臂
+    // 下桥臂
     HAL_TIMEx_PWMN_Start(&htim1, TIM_CHANNEL_1);
     HAL_TIMEx_PWMN_Start(&htim1, TIM_CHANNEL_2);
     HAL_TIMEx_PWMN_Start(&htim1, TIM_CHANNEL_3);
-    //在PWM输出稳定后，关闭SD引脚
-    HAL_GPIO_WritePin(MOTOR_DRIVER_SD_PORT, MOTOR_DRIVER_SD_PIN, MOTOR_DRIVER_SD_ENABLE);
-    s_driver_enable_requested = 1U;
+    // 防止开启过程中已被高优先级保护触发故障而反向使能PF10
+    if (g_protect.Fault == Fault_NONE)
+    {
+        HAL_GPIO_WritePin(MOTOR_DRIVER_SD_PORT, MOTOR_DRIVER_SD_PIN, MOTOR_DRIVER_SD_ENABLE);
+        s_driver_enable_requested = 1U;
+    }
+    else
+    {
+        PMSM_PWM_Stop();
+    }
 }
 
-//关闭所有PWM输出 : 三相互补通道 + CH4
+// 关闭三相功率桥PWM输出，保留 TIM1_CH4 持续触发 ADC 注入采样
 void PMSM_PWM_Stop(void)
 {
-    //开启SD引脚
     s_driver_enable_requested = 0U;
     HAL_GPIO_WritePin(MOTOR_DRIVER_SD_PORT, MOTOR_DRIVER_SD_PIN, MOTOR_DRIVER_SD_DISABLE);
-    //上桥臂
-    // HAL_TIM_OC_Start------Init 用什么模式，Start 就用什么前缀
+    // 上桥臂
     HAL_TIM_PWM_Stop(&htim1, TIM_CHANNEL_1);
     HAL_TIM_PWM_Stop(&htim1, TIM_CHANNEL_2);
     HAL_TIM_PWM_Stop(&htim1, TIM_CHANNEL_3);
-    //ADC Injected 提供触发采样
-    HAL_TIM_PWM_Stop(&htim1, TIM_CHANNEL_4);
-    //下桥臂
+    // 下桥臂
     HAL_TIMEx_PWMN_Stop(&htim1, TIM_CHANNEL_1);
     HAL_TIMEx_PWMN_Stop(&htim1, TIM_CHANNEL_2);
     HAL_TIMEx_PWMN_Stop(&htim1, TIM_CHANNEL_3);
-}
-
-/* 软件要求驱动使能、但PF10实际被硬件拉低时，判定驱动板已触发保护。 */
-uint8_t PMSM_Driver_ShutdownDetected(void)
-{
-    /*
-        条件一：软件明明要求驱动开启
-        条件二：实际读取PF10却是低电平
-        两个条件同时成立才判断为驱动板硬件保护动作。
-    */
-    return ((s_driver_enable_requested != 0U) &&
-            (HAL_GPIO_ReadPin(MOTOR_DRIVER_SD_PORT, MOTOR_DRIVER_SD_PIN) == MOTOR_DRIVER_SD_DISABLE));
+    /* 故意保留 TIM_CHANNEL_4，保证停机、零偏校准及故障后 ADC 采样不断流 */
 }
 
 

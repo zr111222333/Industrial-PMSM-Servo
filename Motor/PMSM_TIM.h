@@ -29,10 +29,10 @@ extern TIM_HandleTypeDef htim1;
 
 
 void PMSM_TIM_Init(void);
+void PMSM_ADC_Trigger_Start(void);
 void PMSM_PWM_Duty_Set(uint16_t u_duty, uint16_t v_duty, uint16_t w_duty);
 void PMSM_PWM_Start(void);
 void PMSM_PWM_Stop(void);
-uint8_t PMSM_Driver_ShutdownDetected(void);
 void SpeedLoop_TIM6_Init(void);
 void SpeedLoop_TIM6_Start(void);
 

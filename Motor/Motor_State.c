@@ -1,85 +1,15 @@
 #include "Motor_State.h"
 
-/* µ±Ç°µç»ú×´Ì¬£¬Ö÷Ñ­»·ÓëADCÖĞ¶Ï¶¼»á·ÃÎÊ */
+/* å½“å‰ç”µæœºçŠ¶æ€ï¼Œä¸»å¾ªç¯ä¸ ADC ä¸­æ–­éƒ½ä¼šè®¿é—® */
 volatile Motor_State g_motor_state = motor_state_idle;
-/*  
- *  CAN Ö»ÊÇÔö¼ÓÁËÒ»ÖÖ¡°ÏÂ´ïÆô¶¯¡¢ËÙ¶ÈºÍÄ£Ê½ÃüÁî¡±µÄ·½Ê½£¬²¢Ã»ÓĞ¸Ä±äµç»úÔ­À´µÄ¿ØÖÆÔ­Àí¡£
- *   µ±Ç°´úÂëÄ¬ÈÏÄ¿±êÄ£Ê½±¾À´¾ÍÊÇ SMO£»ÎŞÂÛÍ¨¹ı°´¼ü»¹ÊÇ CAN Æô¶¯£¬¶¼»áÏÈ¾­¹ı¿ª»·ºÍ±àÂëÆ÷¿ØÖÆ£¬×îºóÂú×ã°²È«Ìõ¼ş²ÅÇĞ»»µ½ SMO¡£
- */
-volatile Motor_ControlMode g_motor_control_mode = motor_control_smo;//¿´Í¨ĞÅ³õÊ¼ÉèÖÃµÄÄ¿±ê¿ØÖÆÄ£Ê½£ºÆÚÍû¿ØÖÆÄ£Ê½
-volatile float g_encoder_smo_angle_error = 0.0f;;//±£´æ±àÂëÆ÷½Ç¶ÈºÍSMO½Ç¶ÈÖ®¼äµÄ×î¶Ì½Ç¶ÈÎó²î
-volatile float g_foc_elec_angle = 0.0f;         //±£´æµ±Ç°ÕæÕıÊäÈëFOCµÄµç½Ç¶È
+volatile Motor_ControlMode g_motor_control_mode = motor_control_encoder;
+volatile float g_foc_elec_angle = 0.0f;
 
-static volatile uint32_t state_tick = 0;/*  ½øÈëĞÂ×´Ì¬µÄÊ±¼ä    */
-static volatile uint8_t state_entry = 1;/*  ±ê¼ÇĞÂ×´Ì¬µÚÒ»´Î½øÈë    */
-static volatile Motor_State s_previous_state = motor_state_idle;/*   ³õÊ¼ÖµÉèÎª¿ÕÏĞ×´Ì¬   */
-static float open_loop_theta = 0.0f;/* FOC¿ª»·µç½Ç¶È */
-static Motor_State s_fast_state = motor_state_idle;//10kHz¿ìËÙ¿ØÖÆÉÏÒ»ÅÄÊ¹ÓÃµÄ×´Ì¬,ÓÃÀ´ÊÇ·ñ·¢ÉúÁË½Ç¶ÈÀ´Ô´ÇĞ»»
-static float s_angle_sync_offset = 0.0f;//ÇĞ»»Ê±½Ç¶ÈÆ«ÒÆ½Ç
-static uint32_t s_smo_stable_count = 0U;
+static volatile uint32_t state_tick = 0U;                     /* è¿›å…¥æ–°çŠ¶æ€çš„æ—¶é—´æˆ³ */
+static volatile uint8_t state_entry = 1U;                     /* æ ‡è®°æ–°çŠ¶æ€é¦–æ¬¡è¿›å…¥ */
+static volatile Motor_State s_previous_state = motor_state_idle;
 
-
-/* ½Ç¶È¹éÒ»»¯µ½0~2pi */
-static float Motor_WrapAngle(float angle)
-{
-    while (angle >= 2.0f * PI)
-    {
-        angle -= 2.0f * PI;
-    }
-    while (angle < 0.0f)
-    {
-        angle += 2.0f * PI;
-    }
-    return angle;
-}
-
-/* ·µ»Øangle_a-angle_bµÄ×î¶Ì½Ç²î£¬·¶Î§[-pi, pi]£¬½Ç¶È²î³¬¹ı°ëÈ¦µÄÇé¿öÏÂ²»Ì«¿ÉÄÜ£¬ÒòÎªµç»úËÙ¶È´ï²»µ½ÕâÃ´¿ì¡£¡£ */
-static float Motor_AngleDifference(float angle_a, float angle_b)
-{
-    float error = angle_a - angle_b;
-    while (error > PI)
-    {
-        error -= 2.0f * PI;
-    }
-    while (error < -PI)
-    {
-        error += 2.0f * PI;
-    }
-    return error;
-}
-
-//ÅĞ¶Ïµ±Ç°ÊÇ·ñĞèÒªÖ´ĞĞFOC
-static uint8_t Motor_StateUsesFoc(Motor_State state)
-{
-    return ((state == motor_state_align) ||
-            (state == motor_state_open_loop) ||
-            (state == motor_state_encoder_run) ||
-            (state == motor_state_smo_run)) ? 1U : 0U;
-}
-
-//¸øSMO½Ó¹ÜFOCÖ®Ç°Ôö¼ÓÍ³Ò»µÄ°²È«¼ì²é,ÅĞ¶ÏSMOÊÇ·ñÓĞĞ§Öµ
-static uint8_t Motor_SMO_IsHealthy(void)
-{
-    float pll_theta = SMO_Output.PLL_theta;
-    float speed_rpm = SMO_Output.speed_rpm;
-
-    if ((SMO_Output.input_valid == 0U) || (SMO_Output.angle_valid == 0U) ||
-        isnan(pll_theta) || isinf(pll_theta) ||
-        isnan(speed_rpm) || isinf(speed_rpm))
-    {
-        return 0U;
-    }
-    return 1U;
-}
-
-//ÅĞ¶ÏSMOºÍ±àÂëÆ÷Ïà»¥½Ó¹ÜµÄÊ±ºò·½ÏòÊÇ·ñÒ»ÖÂ,·ÀÖ¹·½Ïò²»Ò»ÖÂÊ±½Ó¹Üµ¼ÖÂµç»úÌø±ä
-static uint8_t Motor_SpeedDirectionMatches(float encoder_speed_rpm, float smo_speed_rpm)
-{
-    return ((encoder_speed_rpm * smo_speed_rpm) > 0.0f) ? 1U : 0U;
-}
-
-
-/* ÅĞ¶Ïµ±Ç°ÊÇ²»ÊÇµÚÒ»´Î½øÈëÄ³¸ö×´Ì¬£¬Í¬Ê±·ÀÖ¹1ms×´Ì¬»úÓë10kHzÖĞ¶Ï,¹ÊÕÏ±£»¤Í¬Ê±ĞŞ¸Ä×´Ì¬Ê±²úÉú¾ºÕùÎÊÌâ */
+/* åˆ¤æ–­å½“å‰æ˜¯ä¸æ˜¯ç¬¬ä¸€æ¬¡è¿›å…¥æŸä¸ªçŠ¶æ€ */
 static uint8_t Motor_TakeStateEntry(Motor_State expected_state)
 {
     uint32_t primask = __get_PRIMASK();
@@ -89,7 +19,7 @@ static uint8_t Motor_TakeStateEntry(Motor_State expected_state)
     if ((g_motor_state == expected_state) && (state_entry != 0U))
     {
         state_entry = 0U;
-        take_entry = 1U;//×´Ì¬ÎŞÎó½øÈë
+        take_entry = 1U;
     }
     if (primask == 0U)
     {
@@ -98,39 +28,33 @@ static uint8_t Motor_TakeStateEntry(Motor_State expected_state)
     return take_entry;
 }
 
-//×´Ì¬»ú³õÊ¼»¯
+/* çŠ¶æ€æœºåˆå§‹åŒ– */
 void Motor_StateInit(void)
 {
-    g_motor_state = motor_state_idle;//µç»úÊµ¼Ê³õÊ¼×´Ì¬Îª¿ÕÏĞ×´Ì¬(Êµ¼ÊÖµ)
-    g_motor_control_mode = motor_control_smo;//CAN¿ØÖÆÄ£Ê½Ä¬ÈÏÊ¹ÓÃSMOÎŞ¸Ğ¿ØÖÆ(ÆÚÍûÖµ)
+    g_motor_state = motor_state_idle;
+    g_motor_control_mode = motor_control_encoder;
     state_entry = 1U;
     state_tick = HAL_GetTick();
     s_previous_state = motor_state_idle;
-    open_loop_theta = 0.0f;
-    s_fast_state = motor_state_idle;
-    s_angle_sync_offset = 0.0f;
-    s_smo_stable_count = 0U;
     g_foc_elec_angle = 0.0f;
-    g_encoder_smo_angle_error = 0.0f;
 }
 
 /*
- * @brief Ö»¸ºÔğÇĞ»»×´Ì¬£¬²»Ö±½ÓÖ´ĞĞ¸´ÔÓ¿ØÖÆ
-  * 1. IDLE£ºÈ«²¿¹Ø±Õ£»
- * 2. CURRENT_OFFSET£ºÖ»Æô¶¯CH4£»
- * 3. ALIGN£ºÆô¶¯ÈıÏàPWMºÍCH4£»
- * 4. OPEN_LOOP£º¼ÌĞøÔËĞĞPWM£»
- * 5. ENCODER_RUN/SMO_RUN£º·Ö±ğÊ¹ÓÃ±àÂëÆ÷»òSMO±Õ»·£»
- * 6. FAULT£ºÈ«²¿¹Ø±Õ¡£
+ * @brief åªè´Ÿè´£åˆ‡æ¢çŠ¶æ€ï¼š
+ *   1. IDLEï¼šå…³é—­åŠŸç‡æ¡¥ï¼ˆä¿æŒ CH4 é‡‡æ ·ï¼‰
+ *   2. CURRENT_OFFSETï¼šç­‰å¾…åœæœºç”µæµè¡°å‡åé‡‡é›† 50 æ¬¡é›¶å
+ *   3. ALIGNï¼šæ–½åŠ å›ºå®š d è½´ç”µæµå¯¹é½è½¬å­å¹¶æ ¡å‡†ç¼–ç å™¨ç”µè§’åº¦é›¶å
+ *   4. ENCODER_RUNï¼šç¼–ç å™¨æœ‰æ„Ÿ FOC é—­ç¯è¿è¡Œ
+ *   5. FAULTï¼šæ•…éšœé”å­˜å°æ³¢
  */
 void Motor_SetState(Motor_State state)
 {
-    uint32_t primask = __get_PRIMASK();//¼ÇÂ¼µ±Ç°CPUÊÇ·ñÒÑ¾­¹Ø±ÕÖĞ¶Ï
+    uint32_t primask = __get_PRIMASK();
     Motor_State old_state;
 
-    __disable_irq();//·ÀÖ¹×´Ì¬Ö»¸üĞÂÁËÒ»°ë£¬ÖĞ¶Ï¾Í½øÀ´ÔËĞĞ
+    __disable_irq();
     old_state = g_motor_state;
-    /* ¹ÊÕÏ×´Ì¬Ëø´æ£¬Ö»ÓĞÖØĞÂÖ´ĞĞMotor_StateInitºó²ÅÄÜÀë¿ª¡£ */
+    /* æ•…éšœçŠ¶æ€é”å­˜ï¼Œåªæœ‰é‡æ–°æ‰§è¡Œ Motor_StateInit åæ‰èƒ½ç¦»å¼€ */
     if ((state == old_state) ||
         ((old_state == motor_state_fault) && (state != motor_state_fault)) ||
         ((g_protect.Fault != Fault_NONE) && (state != motor_state_fault)))
@@ -142,123 +66,90 @@ void Motor_SetState(Motor_State state)
         return;
     }
     s_previous_state = old_state;
-    state_tick = HAL_GetTick(); /*  ¼ÇÂ¼½øÈëĞÂ×´Ì¬µÄÊ±¼ä    */
-    state_entry = 1;            /*  ±ê¼ÇĞÂ×´Ì¬µÚÒ»´Î½øÈë    */
+    state_tick = HAL_GetTick();
+    state_entry = 1U;
     __DMB();
-    g_motor_state = state;      /* ×îºóÌá½»×´Ì¬£¬¿ìËÙ»·²»»á¿´µ½°ë¸üĞÂÔªÊı¾İ */
+    g_motor_state = state;
     if (primask == 0U)
     {
         __enable_irq();
     }
 }
 
-/**
- * @brief »ñÈ¡µ±Ç°µç»ú×´Ì¬
- */
 Motor_State Motor_GetState(void)
 {
     return g_motor_state;
 }
 
-/**
- * @brief CANÉèÖÃÆÚÍûµç»ú¿ØÖÆÄ£Ê½
- * @param mode: Ä¿±ê¿ØÖÆÄ£Ê½
- * @return: 1±íÊ¾ÉèÖÃ³É¹¦£¬0±íÊ¾ÉèÖÃÊ§°Ü
- */
 uint8_t Motor_SetControlMode(Motor_ControlMode mode)
 {
-    Motor_State state;
-    if ((mode > motor_control_smo) || (g_protect.Fault != Fault_NONE))//Èç¹û²ÎÊı³¬³ö·¶Î§£¬»òÕßµç»ú´¦ÓÚ¹ÊÕÏ×´Ì¬£¬Ôò·µ»ØÊ§°Ü
+    if ((mode != motor_control_encoder) || (g_protect.Fault != Fault_NONE))
+    {
         return 0U;
+    }
     g_motor_control_mode = mode;
-    state = Motor_GetState();
-    if ((mode == motor_control_open_loop) &&
-        ((state == motor_state_encoder_run) || (state == motor_state_smo_run)))//Èç¹ûµ±Ç°×´Ì¬ÊÇ±àÂëÆ÷±Õ»·»òÕßSMO±Õ»·£¬ÔòÇĞ»»µ½FOC¿ª»·
-        Motor_SetState(motor_state_open_loop);
-    else if ((mode == motor_control_encoder) && (state == motor_state_smo_run))//Èç¹ûµ±Ç°×´Ì¬ÊÇSMO±Õ»·£¬ÔòÇĞ»»µ½±àÂëÆ÷±Õ»·
-        Motor_SetState(motor_state_encoder_run);
     return 1U;
 }
 
-/**
- * @brief »ñÈ¡µ±Ç°CANµç»ú¿ØÖÆÄ£Ê½
- * @return: µ±Ç°¿ØÖÆÄ£Ê½
- */
 Motor_ControlMode Motor_GetControlMode(void)
 {
     return g_motor_control_mode;
 }
 
-
-
-
 /*
- * @brief µÍÆµ¿ØÖÆÈÎÎñ (Ö÷Ñ­»·Ô¼1kHzµ÷¶È, TIM6´¥·¢):×´Ì¬½øÈë¡¢µÈ´ıÊ±¼äºÍ×´Ì¬×ª»»,¸ºÔğ¾ö¶¨µ±Ç°Ä£Ê½
+ * @brief 1ms ä½é¢‘çŠ¶æ€æœºä»»åŠ¡ï¼ˆè£¸æœºåŸºçº¿ç‰ˆï¼Œåç»­ç”± FreeRTOS Task_ServoFSM æ¥ç®¡ï¼‰
  */
-void Motor_StateTask_1ms(void)  //Motor_SpeedLoop_Task
+void Motor_StateTask_1ms(void)
 {
-
-    if (g_protect.Fault != Fault_NONE)//½øÈë¹ÊÕÏ×´Ì¬
-        Motor_Identify_Abort(motor_identify_fail_protection);//²ÎÊı±æÊ¶ÖĞÖ¹
-    Motor_Identify_ReportOnce();   //¿ÉÄÜ»áºÍ´®¿Ú´òÓ¡²¨ĞÎ³åÍ»£¬±ê¼ÇÒ»ÏÂ
-
-    switch(g_motor_state)
+    switch (g_motor_state)
     {
-        /*   ¿ÕÏĞ×´Ì¬   */
+        /* ç©ºé—²çŠ¶æ€ */
         case motor_state_idle:
         {
-            /* ½øÈëÍ£»ú×´Ì¬Ê±Ö»Ö´ĞĞÒ»´Î */
             if (Motor_TakeStateEntry(motor_state_idle) != 0U)
             {
-                /* ¹Ø±ÕPWMºÍÇı¶¯ */
-                PMSM_PWM_Duty_Set(0,0,0);
+                PMSM_PWM_Duty_Set(0U, 0U, 0U);
                 PMSM_PWM_Stop();
-                /* Çå³ıµçÁ÷¸ø¶¨ */
                 foc_input.Id_ref = 0.0f;
                 foc_input.Iq_ref = 0.0f;
-                /* Ö»Çå³ıPIDÀúÊ·Öµ */
-                PID_Init(&g_current_pid_Id,I_Kp, I_Ki, I_Kd, I_Kb,I_OutMax, I_OutMin);
-                PID_Init(&g_current_pid_Iq,I_Kp, I_Ki, I_Kd, I_Kb,I_OutMax, I_OutMin);
+                PID_Init(&g_current_pid_Id, I_Kp, I_Ki, I_Kd, I_Kb, I_OutMax, I_OutMin);
+                PID_Init(&g_current_pid_Iq, I_Kp, I_Ki, I_Kd, I_Kb, I_OutMax, I_OutMin);
             }
             break;
         }
-        /*   ÁãÆ«µçÁ÷Ğ£×¼   */
+
+        /* ç”µæµé›¶åæ ¡å‡† */
         case motor_state_current_offset:
+        {
             if (Motor_TakeStateEntry(motor_state_current_offset) != 0U)
             {
-                /* Ğ£×¼Ê±¹Ø±Õ¹¦ÂÊÇı¶¯ */
+                /* å…³é—­åŠŸç‡æ¡¥ï¼Œä¿æŒ CH4 è§¦å‘ ADC æ³¨å…¥é‡‡æ · */
                 PMSM_PWM_Stop();
-                /* Ö»Æô¶¯CH4£¬Îª×¢ÈëADC¼ì²âµçÁ÷Ìá¹©´¥·¢Ô´ */
-                HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_4);
+                PMSM_ADC_Trigger_Start();
                 state_tick = HAL_GetTick();
             }
-            /* µÈ´ıÍ£»úµçÁ÷ÍêÈ«Ë¥¼õ */
-            if(HAL_GetTick()-state_tick >= 200)
+            /* ç­‰å¾…åœæœºæ®‹ä½™ç”µæµè¡°å‡ */
+            if ((HAL_GetTick() - state_tick) >= 200U)
             {
-                Motor_ADC_Get_Current_Offset(); 
-                HAL_TIM_PWM_Stop(&htim1, TIM_CHANNEL_4);
-                /* ÁãÆ«Ğ£×¼Íê³É£¬½øÈë×ª×Ó¶ÔÆë */
+                Motor_ADC_Get_Current_Offset();
+                /* é›¶åæ ¡å‡†å®Œæˆï¼Œè¿›å…¥ d è½´è½¬å­å¯¹é½ */
                 Motor_SetState(motor_state_align);
             }
             break;
-        /*   ×ª×Ó¶ÔÆë×´Ì¬   */
+        }
+
+        /* d è½´è½¬å­å¯¹é½çŠ¶æ€ */
         case motor_state_align:
         {
             if (Motor_TakeStateEntry(motor_state_align) != 0U)
             {
-                /* Çå³ıÖ®Ç°µÄµçÁ÷»·×´Ì¬ */
-                PID_Init(&g_current_pid_Id,I_Kp, I_Ki, I_Kd, I_Kb,I_OutMax, I_OutMin);
-                PID_Init(&g_current_pid_Iq,I_Kp, I_Ki, I_Kd, I_Kb,I_OutMax, I_OutMin);
-                /* ĞÂÒ»ÂÖÆô¶¯Çå³ıSMOÀúÊ·£¬Ê×ÅÄ»á×Ô¶¯¶ªÆúÍ£»úÇ°¾ÉµçÑ¹¡£ */
-                SMO_Init();
+                PID_Init(&g_current_pid_Id, I_Kp, I_Ki, I_Kd, I_Kb, I_OutMax, I_OutMin);
+                PID_Init(&g_current_pid_Iq, I_Kp, I_Ki, I_Kd, I_Kb, I_OutMax, I_OutMin);
                 if ((g_motor_state == motor_state_align) && (g_protect.Fault == Fault_NONE))
                 {
-                    /* ¹Ì¶¨µç½Ç¶È0£¬Ê©¼ÓIdÍê³É×ª×Ó¶ÔÆë */
                     foc_input.Id_ref = Align_Id;
                     foc_input.Iq_ref = 0.0f;
-                    /* Çå³ı¾ÉPWM£¬ÏÈÊä³öÁãµçÑ¹ */
-                    PMSM_PWM_Duty_Set(0,0,0);
-                    /* Æô¶¯PWMÊä³ö */
+                    PMSM_PWM_Duty_Set(0U, 0U, 0U);
                     PMSM_PWM_Start();
                     state_tick = HAL_GetTick();
                 }
@@ -268,141 +159,47 @@ void Motor_StateTask_1ms(void)  //Motor_SpeedLoop_Task
                     foc_input.Iq_ref = 0.0f;
                 }
             }
-            /* µÈ´ı×ª×Ó¶ÔÆëÍê³É */
-            if ((g_motor_state == motor_state_align) && (HAL_GetTick() - state_tick >= Align_Time_ms))
+            /* ç­‰å¾…è½¬å­å¯¹é½å®Œæˆ */
+            if ((g_motor_state == motor_state_align) && ((HAL_GetTick() - state_tick) >= Align_Time_ms))
             {
-                /* ±£´æµ±Ç°Î»ÖÃ¶ÔÓ¦µÄ±àÂëÆ÷µç½Ç¶ÈÆ«ÖÃ */
+                /* è®°å½•å½“å‰ä½ç½®å¯¹åº”çš„ç¼–ç å™¨ç”µè§’åº¦é›¶å */
                 Encoder_ElecAngle(Encoder_elec_angel_calibrate);
-                foc_input.Id_ref = 0;
-                /* Çå³ıÖ®Ç°µÄdqµçÁ÷»·×´Ì¬ */
-                PID_Init(&g_current_pid_Id,I_Kp, I_Ki, I_Kd, I_Kb,I_OutMax, I_OutMin);
-                PID_Init(&g_current_pid_Iq,I_Kp, I_Ki, I_Kd, I_Kb,I_OutMax, I_OutMin);
-                /* ×ª×Ó¶ÔÆëÍê³ÉÖØÖÃ½Ç¶È */
-                open_loop_theta = 0.0f;
-                // ½øÈë²ÎÊı±æÊ¶×´Ì¬
-                if (Motor_Identify_WasAttempted() == 0U)//Èç¹ûÃ»ÓĞ³¢ÊÔ¹ı²ÎÊı±æÊ¶£¬¾Í½øÈë²ÎÊı±æÊ¶×´Ì¬
-                    Motor_SetState(motor_state_identify);
-                else
-                    Motor_SetState(motor_state_open_loop);/* ×ª×Ó¶ÔÆëÍê³É£¬½øÈëFOC¿ª»· */
-            }
-            break;
-        }
-        /*   ²ÎÊı±æÊ¶×´Ì¬   */
-        case motor_state_identify:
-        {
-            if (Motor_TakeStateEntry(motor_state_identify) != 0U)
-            {
-                PMSM_PWM_Duty_Set(MOTOR_PWM_PERIOD / 2U,
-                                   MOTOR_PWM_PERIOD / 2U,
-                                   MOTOR_PWM_PERIOD / 2U);
-                Motor_Identify_Start();
-            }
-            if ((g_motor_state == motor_state_identify) && (Motor_Identify_IsFinished() != 0U))
-                Motor_SetState(motor_state_align);
-            break;
-        }
-        //FOC¿ª»·×´Ì¬
-        case motor_state_open_loop:
-        {
-            if (Motor_TakeStateEntry(motor_state_open_loop) != 0U)
-            {
-                foc_input.Id_ref = 0;
-                foc_input.Dir = (g_speed_ref_rpm < 0.0f) ? CCW : CW;//ËÙ¶ÈÅĞ¶Ï·½Ïò
-                foc_input.Iq_ref = (foc_input.Dir == CW) ? Open_Loop_Iq : -Open_Loop_Iq;
-                PID_Init(&g_current_pid_Id,I_Kp, I_Ki, I_Kd, I_Kb,I_OutMax, I_OutMin);
-                PID_Init(&g_current_pid_Iq,I_Kp, I_Ki, I_Kd, I_Kb,I_OutMax, I_OutMin);
-                PID_Init(&g_speed_pid,S_Kp, S_Ki, S_Kd, S_Kb,S_OutMax, S_OutMin);
-            }
-            /*
-             * ¿ª»·Ô¼119rpm»úĞµ×ªËÙ£¬ÔËĞĞÂúÖ¸¶¨Ê±¼äÇÒ±àÂëÆ÷È·ÈÏÒÑ¸ú×ªºó£¬
-             * ×Ô¶¯½»¸ø±àÂëÆ÷µÍËÙ±Õ»·£»°´¼üÈÔ¿ÉÌáÇ°ÇĞ»»ÓÃÓÚµ÷ÊÔ¡£
-             */
-            // if ((HAL_GetTick() - state_tick >= OPEN_LOOP_RUN_TIME_MS) && 
-            //     (g_motor_control_mode != motor_control_open_loop) &&  //Èç¹ûCANÆÚÍûÄ£Ê½²»ÊÇ¿ª»·Ä£Ê½£¬¾ÍÇĞ»»µ½±Õ»·Ä£Ê½£¬±ÜÃâ¿ª»·×Ô¶¯ÇĞ»»µ½±Õ»·Ä£Ê½
-            //     (((foc_input.Dir == CW) && (g_motor_speed >= OPEN_LOOP_MIN_ENCODER_SPEED_RPM)) ||
-            //      ((foc_input.Dir == CCW) && (g_motor_speed <= -OPEN_LOOP_MIN_ENCODER_SPEED_RPM))))
-            // {
-            //     Motor_SetState(motor_state_encoder_run);
-            // }
-            if ((HAL_GetTick() - state_tick >= OPEN_LOOP_RUN_TIME_MS) && 
-                (g_motor_control_mode != motor_control_open_loop))
-            {
-                /* ¼ÆËãµ±Ç°¿ª»·ÀíÂÛÄ¿±ê»úĞµ×ªËÙ (rpm) 
-                µç½ÇËÙ¶È = Open_Loop_Step / SMO_Ts (0.005 / 0.0001 = 50 rad/s)
-                »úĞµ½ÇËÙ¶È = 50 / ¼«¶ÔÊı(4) = 12.5 rad/s -> 119.3 rpm   */
-                float open_loop_target_rpm = (Open_Loop_Step / SMO_Ts) / (2.0f * PI) * 60.0f / Motor_PolePairs;
-                float speed_error = fabsf(g_motor_speed) - open_loop_target_rpm;
-                
-                /* Ìõ¼ş1£ºÊµ¼ÊËÙ¶È±ØĞë´óÓÚ×îµÍÇĞÈëËÙ¶È (60 RPM)
-                Ìõ¼ş2£ºÊµ¼ÊËÙ¶ÈÓëÀíÂÛÄ¿±êËÙ¶ÈµÄÎó²î±ØĞëĞ¡ÓÚ 40 RPM£¨Ö¤Ã÷µç»úÒÑ¸úÉÏ£¬ÇĞ»»ÎŞ³å»÷£© */
-                if ((fabsf(g_motor_speed) >= OPEN_LOOP_MIN_ENCODER_SPEED_RPM) &&
-                    (fabsf(speed_error) <= 40.0f))
-                {
-                    Motor_SetState(motor_state_encoder_run);
-                }
-            }
-            break;
-        }
-        //±àÂëÆ÷ÓĞ¸Ğ×´Ì¬
-        case motor_state_encoder_run:
-        {
-             if (Motor_TakeStateEntry(motor_state_encoder_run) != 0U)
-            {
                 foc_input.Id_ref = 0.0f;
-                /*
-                 * ¿ª»·Ê×´Î×´Ì¬±ä»¯½øÈë±àÂëÆ÷±Õ»·Ê±³õÊ¼»¯ËÙ¶ÈPI£»
-                 * SMOÒì³£»ØÍËÊ±±£ÁôPI»ı·ÖºÍIq£¬±ÜÃâ×ª¾ØÍ»±ä¡£
-                 */
-                if (s_previous_state != motor_state_smo_run)
-                {
-                    foc_input.Iq_ref = 0.0f;
-                    /* ³õ²½²âÊÔ¿ÉÒÔ¼ÌĞøÊ¹ÓÃ¿ª»·½×¶ÎµÄIq_ref
-                        Ö÷Òª¾ÍÊÇÕâ¾ä×¢ÊÍ£¬ÔÚµçÁ÷»·Ê±Ê¹ÓÃ IQ µ¼ÖÂËÙ¶È±ä»¯£¬µçÁ÷²»ÎÈ¶¨£¬KPKi µ÷½ÚÎŞ·¨Ê¹ÓÃ¡£ */
-                    // foc_input.Iq_ref = Open_Loop_Iq;
-
-                    /* ½øÈëËÙ¶È±Õ»·Ç°Çå¿ÕËÙ¶ÈPIÀúÊ·Öµ */
-                    PID_Init(&g_speed_pid,S_Kp, S_Ki, S_Kd, S_Kb,S_OutMax, S_OutMin);
-                    g_speed_pid.SetPoint = g_speed_ref_rpm;
-                }
-            }
-            break;
-        }
-        //SMOÎŞ¸Ğ×´Ì¬
-        case motor_state_smo_run:
-        {
-            if (Motor_TakeStateEntry(motor_state_smo_run) != 0U)
-            {
-                /* ´Ó¸Õ²Å¼ì²éµ½ÏÖÔÚ£¬×´Ì¬ÓĞÃ»ÓĞ±»ÖĞ¶Ï¸Ä±ä */
-                if ((g_motor_state == motor_state_smo_run) && (g_protect.Fault == Fault_NONE))
-                {
-                    foc_input.Id_ref = 0.0f;//È·±£²»»á²ĞÁôÖ®Ç°×´Ì¬µÄId
-                }
-            }
-            /*
-             * 300rpm»Ø²îÍË³ö£»SMOÎŞĞ§¡¢Ë«Í¨µÀ·½ÏòÏà·´»ò½Ç²î¹ı´ó¾ùÍË»Ø±àÂëÆ÷¡£
-             * ¿ìËÙ»·»¹»á¶ÔSMOÎŞĞ§ºÍÑÏÖØ½Ç²îÖ´ĞĞ¸ü¿ìµÄÍ¬ÖÜÆÚ»ØÍË¡£
-             */
-            if ((Motor_SMO_IsHealthy() == 0U) ||
-                // (fabsf(SMO_Output.speed_rpm) < SMO_SWITCH_DOWN_RPM) ||
-                (fabsf(g_motor_speed) < SMO_SWITCH_DOWN_RPM) ||
-                (fabsf(g_encoder_smo_angle_error) > SMO_RUN_ANGLE_ERROR_MAX_RAD) ||
-                (Motor_SpeedDirectionMatches(g_motor_speed, SMO_Output.speed_rpm) == 0U))
-            {
+                foc_input.Iq_ref = 0.0f;
+                PID_Init(&g_current_pid_Id, I_Kp, I_Ki, I_Kd, I_Kb, I_OutMax, I_OutMin);
+                PID_Init(&g_current_pid_Iq, I_Kp, I_Ki, I_Kd, I_Kb, I_OutMax, I_OutMin);
+                /* å¯¹é½å®Œæˆåç›´æ¥åˆ‡å…¥çº¯ç¼–ç å™¨æœ‰æ„Ÿé—­ç¯ */
                 Motor_SetState(motor_state_encoder_run);
             }
             break;
         }
+
+        /* ç¼–ç å™¨æœ‰æ„Ÿ FOC é—­ç¯è¿è¡Œ */
+        case motor_state_encoder_run:
+        {
+            if (Motor_TakeStateEntry(motor_state_encoder_run) != 0U)
+            {
+                foc_input.Id_ref = 0.0f;
+                foc_input.Iq_ref = 0.0f;
+                PID_Init(&g_speed_pid, S_Kp, S_Ki, S_Kd, S_Kb, S_OutMax, S_OutMin);
+                g_speed_pid.SetPoint = 0.0f;
+            }
+            break;
+        }
+
+        /* æ•…éšœé”å­˜ */
         case motor_state_fault:
         {
             if (Motor_TakeStateEntry(motor_state_fault) != 0U)
             {
                 foc_input.Id_ref = 0.0f;
                 foc_input.Iq_ref = 0.0f;
-                PMSM_PWM_Duty_Set(0, 0, 0);
+                PMSM_PWM_Duty_Set(0U, 0U, 0U);
                 PMSM_PWM_Stop();
             }
             break;
         }
+
         default:
         {
             Motor_SetState(motor_state_fault);
@@ -412,190 +209,25 @@ void Motor_StateTask_1ms(void)  //Motor_SpeedLoop_Task
 }
 
 /*
- * @brief 10 kHz¿ìËÙ¿ØÖÆ:Ñ¡Ôñ±æÊ¶»òFOC½Ç¶ÈÔ´²¢ÔÚÍ¬ÖÜÆÚ×öSMOÇĞÈë/»ØÍËÅĞ¶¨
+ * @brief 10kHz å¿«é€Ÿç”µæµç¯æ§åˆ¶å…¥å£ï¼ˆçº¯ç¼–ç å™¨åŸºçº¿ç‰ˆï¼‰
  */
 void Motor_FastControlISR(void)
 {
-    Motor_State state = g_motor_state;//±¾´Î10kHzÖĞ¶ÏÊ¹ÓÃµÄ×´Ì¬
-    float encoder_theta;              //±àÂëÆ÷µç½Ç¶È
-    float source_theta;               //½»¸øFOCµÄ½Ç¶È
-    //Èç¹û±£»¤ÒÑ¾­´¥·¢£¬ÕâÒ»ÅÄ²»ÄÜÔÙ¼ÌĞø¼ÆËã²¢¸üĞÂPWM
+    Motor_State state = g_motor_state;
+
     if (g_protect.Fault != Fault_NONE)
     {
         return;
     }
 
-    if (state == motor_state_identify)
+    if (state == motor_state_align)
     {
-        Motor_Identify_FastTask();
-        s_fast_state = state;
-        s_angle_sync_offset = 0.0f;
-        return;
+        g_foc_elec_angle = 0.0f;
+        Foc_Run_Theta(g_foc_elec_angle);
     }
-
-    //·ÇFOC×´Ì¬Ö±½ÓÍË³ö,ÏñÍ£»ú¡¢ÁãÆ«Ğ£×¼¡¢¹ÊÕÏ×´Ì¬¶¼²»Ó¦¸Ã¼ÌĞøÖ´ĞĞFOC
-    if (Motor_StateUsesFoc(state) == 0U)
+    else if (state == motor_state_encoder_run)
     {
-        s_fast_state = state;
-        s_angle_sync_offset = 0.0f;
-        return;
+        g_foc_elec_angle = Encoder_ElecAngle(Encoder_elec_angel_read);
+        Foc_Run_Theta(g_foc_elec_angle);
     }
-
-    /* ËùÓĞFOC×´Ì¬¶¼¶ÁÈ¡±àÂëÆ÷£»SMOÔÚFoc_Run_CoreÄÚ²¿³ÖĞøÔËĞĞ¡£ */
-    encoder_theta = Encoder_ElecAngle(Encoder_elec_angel_read);
-    g_encoder_smo_angle_error = Motor_AngleDifference(encoder_theta, SMO_Output.PLL_theta);
-
-    /* ÔÚ10kHz±ß½çÖğÅÄÑéÖ¤£¬È·±£ÇĞÈëÌõ¼şÕæÕıÁ¬ĞøÎÈ¶¨200ms¡£ */
-    if (state == motor_state_encoder_run)// µÚÒ»²ã£ºµ±Ç°ÊÇ·ñ´¦ÓÚ±àÂëÆ÷×´Ì¬
-    {
-        // µÚ¶ş²ã£ºSMOÊÇ·ñÎÈ¶¨¿É¿¿
-        if (((g_motor_control_mode == motor_control_smo) && //CANÆÚÍûÄ£Ê½ÊÇSMO
-             fabsf(g_motor_speed) >= SMO_SWITCH_UP_RPM) &&  //µç»úÊµ¼ÊËÙ¶È£¾¿ÉÒÔÎŞ¸ĞÇĞ»»Ê±µÄËÙ¶È
-            (Motor_SMO_IsHealthy() != 0U) &&    //SMOÊÇÓĞĞ§Öµ
-            (fabsf(g_encoder_smo_angle_error) <= SMO_SWITCH_ANGLE_ERROR_MAX_RAD) &&//½Ç¶ÈÆ«²îµÍ
-            (Motor_SpeedDirectionMatches(g_motor_speed, SMO_Output.speed_rpm) != 0U) &&//ÓĞÎŞ¸Ğ·½ÏòÒ»ÖÂ
-            (fabsf(g_motor_speed - SMO_Output.speed_rpm) <= SMO_SWITCH_SPEED_ERROR_MAX_RPM))//ËÙ¶ÈÆ«²îĞ¡
-        {//Á¬ĞøÎÈ¶¨200ms²ÅÄÜÇĞ»»
-            if (s_smo_stable_count < SMO_SWITCH_STABLE_COUNT)
-            {
-                s_smo_stable_count++;// Á¬ĞøÎÈ¶¨´ÎÊıÀÛ¼Ó
-            }
-            if (s_smo_stable_count >= SMO_SWITCH_STABLE_COUNT)
-            {
-                s_smo_stable_count = 0U;
-                Motor_SetState(motor_state_smo_run);
-                state = motor_state_smo_run;
-            }
-        }
-        else// ÔÚ±àÂëÆ÷×´Ì¬£¬µ«SMOÌõ¼şÓĞÒ»Ïî²»Âú×ã
-        {
-            s_smo_stable_count = 0U;
-        }
-    }
-    else// ÒÑ¾­²»ÔÚ±àÂëÆ÷×´Ì¬£¬²»ĞèÒª¼ÌĞøÍ³¼Æ
-    {
-        s_smo_stable_count = 0U;
-    }
-
-    /*
-     * ÎŞ¸ĞÌ¬¶ÔSMO·ÇÓĞÏŞ¡¢Ê§Ğ§¡¢·½ÏòÏà·´»òÑÏÖØ½Ç¶È·ÖÆç¿ìËÙ»ØÍË£¬
-     *      ¸ßËÙËäÈ»ÓÉSMO¿ØÖÆ£¬µ«Ò»µ©SMO²»¿É¿¿£¬¾ÍÁ¢¼´»Ö¸´ÓĞ¸Ğ¿ØÖÆ
-     */
-    if ((state == motor_state_smo_run) &&
-        ((Motor_SMO_IsHealthy() == 0U) ||
-         (fabsf(SMO_Output.speed_rpm) < SMO_SWITCH_DOWN_RPM) ||
-         (fabsf(g_motor_speed) < SMO_SWITCH_DOWN_RPM) ||
-         (fabsf(g_encoder_smo_angle_error) > SMO_RUN_ANGLE_ERROR_MAX_RAD) ||
-         (Motor_SpeedDirectionMatches(g_motor_speed, SMO_Output.speed_rpm) == 0U)))
-    {
-        Motor_SetState(motor_state_encoder_run);
-        state = motor_state_encoder_run;
-    }
-
-    
-    //¸ù¾İ±¾ÅÄÒÑ¾­È·¶¨ºÃµÄ×´Ì¬Ñ¡ÔñÕæÕıÊ¹ÓÃµÄ½Ç¶È
-    switch(state)
-    {
-        case motor_state_align:
-            /* ¹Ì¶¨µç½Ç¶È½øĞĞ×ª×Ó¶ÔÆë */
-            source_theta = 0.0f;
-            break;
-        case motor_state_open_loop:
-            /* FOC¿ª»·ÔËĞĞ£¬·´×ªÊ±µç½Ç¶ÈºÍIqÍ¬Ê±È¡·´¡£ */
-            if (foc_input.Dir == CW)
-                open_loop_theta = open_loop_theta + Open_Loop_Step;
-            else
-                open_loop_theta = open_loop_theta - Open_Loop_Step;
-            open_loop_theta = Motor_WrapAngle(open_loop_theta);/* ½Ç¶È¹éÒ»»¯µ½0~2pi */
-            source_theta = open_loop_theta;
-            break;
-        case motor_state_encoder_run:
-            /* ±àÂëÆ÷ÓĞ¸ĞFOC */
-            source_theta = encoder_theta;
-            break;
-        case motor_state_smo_run:
-            /* ¸ßËÙÎŞ¸ĞFOCÊ¹ÓÃÉÏÒ»ÅÄÒÑÊÕÁ²µÄPLLµç½Ç¶È¡£ */
-            source_theta = SMO_Output.PLL_theta;
-            break;
-        default:
-            return;
-    }
-
-    /* ÓÃÓÚÅĞ¶ÏÊÇ·ñ·¢ÉúÓĞ¸ĞÎŞ¸ĞµÄÇĞ»»
-    * s_fast_state£ºÉÏÒ»ÅÄÊ¹ÓÃµÄ×´Ì¬
-    * state £º ±¾ÅÄÊ¹ÓÃµÄ×´Ì¬
-    * s_angle_sync_offset£ºÇĞ»»Ê±½Ç¶ÈÆ«ÒÆ½Ç
-    */
-    // if (state != s_fast_state)
-    // {
-    //     if ((Motor_StateUsesFoc(s_fast_state) != 0U) && (state != motor_state_align))
-    //     {
-    //         s_angle_sync_offset = Motor_AngleDifference(g_foc_elec_angle, source_theta);//ÇĞ»»Ê±½Ç¶ÈÆ«ÒÆ½Ç¹éÒ»»¯
-    //     }
-    //     else
-    //     {
-    //         s_angle_sync_offset = 0.0f;
-    //     }
-    //     s_fast_state = state;
-    // }
-
-    if (state != s_fast_state)
-{
-    if ((Motor_StateUsesFoc(s_fast_state) != 0U) && (state != motor_state_align))
-    {
-        /* ÌØÊâ´¦Àí£º´Ó¿ª»·ÇĞ»»µ½±àÂëÆ÷±Õ»·Ê±£¬Ö±½ÓÍ¬²½½Ç¶È²¢Çå³ıµçÁ÷»·»ı·Ö */
-        if ((s_fast_state == motor_state_open_loop) && (state == motor_state_encoder_run))
-        {
-            s_angle_sync_offset = 0.0f;   // ²»½øĞĞ»ºÂıĞŞÕı£¬Ö±½ÓÌø×ª
-            /* Çå³ıµçÁ÷»·»ı·Ö£¬±ÜÃâÒò½Ç¶ÈÍ»±äµ¼ÖÂÊä³ö±¥ºÍ */
-            PID_Init(&g_current_pid_Id, I_Kp, I_Ki, I_Kd, I_Kb, I_OutMax, I_OutMin);
-            PID_Init(&g_current_pid_Iq, I_Kp, I_Ki, I_Kd, I_Kb, I_OutMax, I_OutMin);
-        }
-        else
-        {
-            s_angle_sync_offset = Motor_AngleDifference(g_foc_elec_angle, source_theta);
-        }
-    }
-    else
-    {
-        s_angle_sync_offset = 0.0f;
-    }
-    s_fast_state = state;
 }
-
-    // ½«±¾ÅÄ×îÖÕ¾ö¶¨µÄ½Ç¶È½»¸øFOCÊ¹ÓÃ£¬FOCÄÚ²¿»áÊ¹ÓÃ±¾ÅÄµçÁ÷ºÍÉÏÒ»ÅÄµçÑ¹¸üĞÂSMO£¬Ë¢ĞÂË«½Ç¶ÈÎó²î¡£
-    g_foc_elec_angle = Motor_WrapAngle(source_theta + s_angle_sync_offset);
-    Foc_Run_Theta(g_foc_elec_angle);
-
-    /* SMOÒÑ¾­ÓÃ±¾ÅÄÊı¾İ¸üĞÂ£¬ÖØĞÂµÃµ½×îĞÂ½Ç¶ÈÎó²î */
-    g_encoder_smo_angle_error = Motor_AngleDifference(encoder_theta, SMO_Output.PLL_theta);
-
-    /*  ÇĞ»»Ê±½Ç¶ÈÎó²îĞ¡Ö±½Ó¹éÁã£¬Îó²î¹ı´óÔòÆ½»¬µØ¼õĞ¡µ½0  */
-    if (fabsf(s_angle_sync_offset) <= ANGLE_SYNC_EPSILON_RAD)
-    {
-        s_angle_sync_offset = 0.0f;
-    }
-    else
-    {
-        float offset_step = s_angle_sync_offset * (1.0f - ANGLE_SYNC_DECAY);
-        if (offset_step > ANGLE_SYNC_MAX_STEP_RAD)
-            s_angle_sync_offset -= ANGLE_SYNC_MAX_STEP_RAD;
-        else if (offset_step < -ANGLE_SYNC_MAX_STEP_RAD)
-            s_angle_sync_offset += ANGLE_SYNC_MAX_STEP_RAD;
-        else
-            s_angle_sync_offset *= ANGLE_SYNC_DECAY;
-    }
-
-    /* SMOÈôÔÚ±¾ÅÄ¹Û²ì¹ı³ÌÖĞÊ§Ğ§£¬Á¢¼´Ìá½»»ØÍË¹©ÏÂÒ»PWMÖÜÆÚÊ¹ÓÃ¡£ */
-    if ((g_motor_state == motor_state_smo_run) &&
-        ((Motor_SMO_IsHealthy() == 0U) ||
-         (fabsf(SMO_Output.speed_rpm) < SMO_SWITCH_DOWN_RPM) ||
-         (fabsf(g_motor_speed) < SMO_SWITCH_DOWN_RPM) ||
-         (fabsf(g_encoder_smo_angle_error) > SMO_RUN_ANGLE_ERROR_MAX_RAD) ||
-         (Motor_SpeedDirectionMatches(g_motor_speed, SMO_Output.speed_rpm) == 0U)))
-    {
-        Motor_SetState(motor_state_encoder_run);
-    }
-
-}
-

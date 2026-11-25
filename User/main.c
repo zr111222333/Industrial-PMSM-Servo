@@ -1,10 +1,5 @@
-// #include "./SYSTEM/sys/sys.h"
-// #include "./SYSTEM/usart/usart.h"
-// #include "./SYSTEM/delay/delay.h"
-// #include "./BSP/LED/led.h"
-// #include "./BSP/KEY/key.h"
 #include "./main.h"
-// #include "Motor_PID_Tuner.h"
+
 static void DWT_Init(void)
 {
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
@@ -13,134 +8,103 @@ static void DWT_Init(void)
 }
 
 int main(void)
-{     
-
-
-    HAL_Init();                              /* 初始化HAL库 */
+{
+    HAL_Init();                              /* 初始化HAL库（已切换为 NVIC_PRIORITYGROUP_4） */
     sys_stm32_clock_init(336, 8, 2, 7);      /* 设置时钟,168Mhz */
     DWT_Init();                              /* 启动CPU周期计数器 */
-    delay_init(168);                         /* 延时初始化 */
+    delay_init(168);                         /* 延时初始化（裸机基线阶段暂留，移植FreeRTOS时移除） */
     usart_init(115200);                      /* 串口初始化为115200 */
     led_init();                              /* 初始化LED */
     key_init();                              /* 初始化按键 */
-    // Motor_USART_Init();                   
-    // Motor_Key_Init();
-    
-    /* 1. 全部硬件初始化，不启动 */
-    PMSM_TIM_Init();             //TIM1三相PWM、死区、ADC触发通道
-    Motor_ADC_Init();           // ADC1/2/3、DMA、中断
-    Encoder_Init();            // TIM3编码器接口
-    Motor_CAN_Init();          // CAN1 500kbps
-    SpeedLoop_TIM6_Init();    // TIM6:1ms定时器
-    // PMSM_Init();
+
+    /* 1. 全部硬件初始化，不开启功率桥 */
+    PMSM_TIM_Init();                         /* TIM1三相PWM、死区、CH4 ADC触发通道 */
+    Motor_ADC_Init();                        /* ADC1/2/3注入同步 + 规则组循环DMA(无中断) */
+    Encoder_Init();                          /* TIM3 AB编码器 + PE6 Z相中断 */
+    Motor_CAN_Init();                        /* CAN1 500kbps */
+    SpeedLoop_TIM6_Init();                   /* TIM6 1kHz 周期中断 */
 
     /* 2. 全部软件初始化 */
-    PID_Init(&g_current_pid_Id,I_Kp, I_Ki, I_Kd, I_Kb,I_OutMax, I_OutMin);
-    PID_Init(&g_current_pid_Iq,I_Kp, I_Ki, I_Kd, I_Kb,I_OutMax, I_OutMin);
-    PID_Init(&g_speed_pid,S_Kp, S_Ki, S_Kd, S_Kb,S_OutMax, S_OutMin);
-    Foc_Init();         // 初始化Id/Iq给定、母线电压等FOC变量
-    SMO_Init();
-    Motor_Protect_Init();     // 初始化过流、过压、欠压等保护参数
-    Motor_Identify_Init();    // 初始化参数辨识状态机
-    Motor_StateInit();        // 状态机进入IDLE，清零状态变量
+    PID_Init(&g_current_pid_Id, I_Kp, I_Ki, I_Kd, I_Kb, I_OutMax, I_OutMin);
+    PID_Init(&g_current_pid_Iq, I_Kp, I_Ki, I_Kd, I_Kb, I_OutMax, I_OutMin);
+    PID_Init(&g_speed_pid, S_Kp, S_Ki, S_Kd, S_Kb, S_OutMax, S_OutMin);
+    Foc_Init();
+    Motor_Protect_Init();
+    Motor_StateInit();
 
-
-    /* 3. 启动后台采样和周期任务 */
-    /* 
-        TIM6可以在 main 中统一启动；
-        TIM1涉及电机功率输出，不能直接统一启动，应由状态机在零偏、对齐和运行阶段分别控制 
-    */
-    Motor_ADC_Start();        // ADC进入等待，等TIM1_CH4触发采样
-    Encoder_Start();  
+    /* 3. 启动后台采样与周期任务（功率桥仍关断，仅启动 CH4 保持 10kHz ADC 采样） */
+    Motor_ADC_Start();
+    PMSM_ADC_Trigger_Start();                /* 关桥状态下即保持 10kHz 注入采样，便于核验 g_adc_seq */
+    Encoder_Start();
     Motor_CAN_Start();
-    SpeedLoop_TIM6_Start();   // 启动1ms编码器更新、200Hz速度环和保护任务
-    
-    /* 4. 启动状态机 */
-    Motor_SetState(motor_state_idle);
-    uint32_t state_task_tick = HAL_GetTick();//控制状态任务每约1ms执行一次
-    uint32_t vofa_output_tick = state_task_tick;//控制串口每约10ms输出一次，也就是约100Hz
+    SpeedLoop_TIM6_Start();
 
-    //初始化自动调参接口
-    // Motor_PID_Tuner_Init();
+    /* 4. 启动纯编码器状态机 */
+    Motor_SetState(motor_state_idle);
+    uint32_t state_task_tick = HAL_GetTick();
+    uint32_t vofa_output_tick = state_task_tick;
 
     while (1)
-     {
+    {
         uint8_t key_value = key_scan(0);
-        float speed = 0;
+        float speed = 0.0f;
 
-        if(key_value == 1)         /* KEY0按下 */
+        if (key_value == 1)                  /* KEY0：从空闲启动（零偏校准 -> d轴对齐 -> 编码器闭环） */
         {
-            if(Motor_GetState() == motor_state_idle )
+            if (Motor_GetState() == motor_state_idle)
             {
-                Motor_SetState(motor_state_current_offset);//进入电流零偏校准
-                Motor_CAN_NotifyLocalControl();//通知CAN主控本地控制
-            } 
+                Motor_SetState(motor_state_current_offset);
+                Motor_CAN_NotifyLocalControl();
+            }
         }
-        else if(key_value == 2)         /* KEY1按下 */
+        else if (key_value == 2)             /* KEY1：加速 +50 rpm */
         {
-            if(Motor_GetState() == motor_state_encoder_run || (Motor_GetState() == motor_state_smo_run))
+            if (Motor_GetState() == motor_state_encoder_run)
             {
-                speed = g_speed_ref_rpm + 50;
-                if(speed >= 2700)
-                    speed = 2700;
-                else if(speed <= -2700)
-                    speed = -2700;
+                speed = g_speed_ref_rpm + 50.0f;
+                if (speed > 2700.0f)
+                    speed = 2700.0f;
+                else if (speed < -2700.0f)
+                    speed = -2700.0f;
                 Motor_SetSpeedRef(speed);
                 Motor_CAN_NotifyLocalControl();
             }
-                
         }
-        else if(key_value == 3)         /* KEY2按下 */
+        else if (key_value == 3)             /* KEY2：减速 -50 rpm */
         {
-            if(Motor_GetState() == motor_state_encoder_run || (Motor_GetState() == motor_state_smo_run))
+            if (Motor_GetState() == motor_state_encoder_run)
             {
-                speed = g_speed_ref_rpm - 50;
-                if(speed >= 2700)
-                    speed = 2700;
-                else if(speed <= -2700)
-                    speed = -2700;
+                speed = g_speed_ref_rpm - 50.0f;
+                if (speed > 2700.0f)
+                    speed = 2700.0f;
+                else if (speed < -2700.0f)
+                    speed = -2700.0f;
                 Motor_SetSpeedRef(speed);
                 Motor_CAN_NotifyLocalControl();
             }
-
         }
 
         uint32_t now_tick = HAL_GetTick();
-        /* 状态任务由主循环按约1ms调度，切换稳定时间内部使用HAL tick。 */
-        if (now_tick - state_task_tick >= 1U)
+        if ((now_tick - state_task_tick) >= 1U)
         {
             state_task_tick = now_tick;
-            Motor_CAN_Task_1ms();  //处理CAN接收队列、发送状态帧、心跳帧、超时停止
-            Motor_StateTask_1ms();//处理状态机、FOC开环、闭环切换、参数辨识、保护等
+            Motor_CAN_Task_1ms();
+            Motor_StateTask_1ms();
         }
 
         /*
-         * VOFA FireWater：仅主循环约100Hz输出，禁止在10kHz中断中printf。
-         * 状态值：0空闲、1零偏、2对齐、3参数辨识、4开环、5编码器、6 SMO、7故障。
+         * VOFA FireWater（约 100Hz，纯编码器基线监测）
+         * 状态值：0空闲、1零偏、2对齐、3编码器闭环、4故障。
          */
-        if (now_tick - vofa_output_tick >= 10)
+        if ((now_tick - vofa_output_tick) >= 10U)
         {
-            float encoder_theta;
-            float smo_theta;
-            float encoder_speed_rpm;
-            float smo_speed_rpm;
-            float angle_error;
-            uint8_t angle_valid;
-            Motor_State state_snapshot;
-            uint32_t fast_period_cycles;
-            uint32_t fast_cycles_snapshot;
-            uint32_t fast_cycles_max_snapshot;
+            float encoder_theta = g_encoder_elec_angle;
+            float encoder_speed_rpm = g_motor_speed;
+            Motor_State state_snapshot = Motor_GetState();
+            uint32_t fast_period_cycles = SystemCoreClock / 10000U;
+            uint32_t fast_cycles_snapshot = g_fast_cycles;
+            uint32_t fast_cycles_max_snapshot = g_fast_cycles_max;
 
-            encoder_theta = g_encoder_elec_angle;
-            smo_theta = SMO_Output.PLL_theta;
-            encoder_speed_rpm = g_motor_speed;
-            smo_speed_rpm = SMO_Output.speed_rpm;
-            angle_error = g_encoder_smo_angle_error; /* encoder_theta - smo_theta，[-pi,pi] */
-            angle_valid = SMO_Output.angle_valid;
-            state_snapshot = Motor_GetState();
-            fast_period_cycles = SystemCoreClock / 10000U;
-            fast_cycles_snapshot = g_fast_cycles;
-            fast_cycles_max_snapshot = g_fast_cycles_max;
             if (fast_period_cycles != 0U)
             {
                 g_fast_load_percent = (float)fast_cycles_snapshot * 100.0f / (float)fast_period_cycles;
@@ -154,35 +118,17 @@ int main(void)
 
             vofa_output_tick = now_tick;
 
-
-            printf("%.6f,%.6f,%.3f,%.3f,%.6f,%u,%u,%.3f,%.3f,%.3f,%.3f,%.3f\r\n",
+            printf("%.4f,%.2f,%.2f,%.3f,%.3f,%.2f,%.2f,%u,%u,%ld\r\n",
                    encoder_theta,
-                   smo_theta,
                    encoder_speed_rpm,
-                   smo_speed_rpm,
-                   angle_error,
-                   (unsigned int)angle_valid,
+                   g_speed_ref_now_rpm,
+                   I_dq.Id,
+                   I_dq.Iq,
+                   g_fast_load_percent,
+                   g_fast_load_max_percent,
                    (unsigned int)state_snapshot,
-                   g_speed_pid.Error,
-                   g_speed_pid.Error_Sum,
-                   g_current_pid_Iq.Error,
-                   g_current_pid_Iq.Error_Sum,
-                   g_PMSM_Speed_NowUse_rpm
-                );
-            //马鞍波       
-            // float duty_u = (float)TIM1->CCR1 / MOTOR_PWM_PERIOD;
-            // float duty_v = (float)TIM1->CCR2 / MOTOR_PWM_PERIOD;
-            // float duty_w = (float)TIM1->CCR3 / MOTOR_PWM_PERIOD;
-            // printf("%.6f,%.6f,%.6f\r\n",
-            //             duty_u,
-            //             duty_v,
-            //             duty_w);    
-
-
-        /* 接收AI下发的PID，并发送8列运行数据 */
-        // Motor_PID_Tuner_Task();
-
+                   (unsigned int)g_protect.Fault,
+                   (long)g_encoder_cnt_total);
         }
-        
     }
 }

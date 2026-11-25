@@ -24,7 +24,7 @@ void Foc_Run_Core(float theta)
     I_abc.Ib=(ADC_Raw.Iv_raw * 3.3f / 4096.0f ) / 0.12f;  //1.25V是理论停机电压值，这里我们使用实际采集到的电压值，防止因为零偏不准导致的电流计算不准
     I_abc.Ic=(ADC_Raw.Iw_raw * 3.3f / 4096.0f ) / 0.12f;
 
-    /* 先做10kHz快速保护，避免SMO运算延迟过流和驱动关断响应。 */
+    /* 先做10kHz快速过流保护 */
     Motor_Protect_FastCheck();
     if ((g_protect.Fault != Fault_NONE) ||
         (Motor_GetState() == motor_state_fault))
@@ -38,13 +38,6 @@ void Foc_Run_Core(float theta)
 
     /*     1. CLAEK变换     */
     Clark_Transf(&I_abc,&I_AlphaBeta);
-
-    /*
-     * 当前I_AlphaBeta配合尚未被本拍反Park覆盖的V_AlphaBeta，
-     * 即Iαβ[k] + Vαβ[k-1]。所有有功FOC状态均在后台连续运行SMO。
-     */
-    SMO_Observe_Run();
-
 
     /*     2. Park变换     */
     Park_Transf(&I_AlphaBeta,foc_input.theta,&I_dq);
@@ -160,7 +153,7 @@ void SVPWM_Transf(Voltage_AlphaBeta *V_AlphaBeta_name,float Udc,float Tpwm)
         return;
     }
     /*    参考电压矢量的扇区判断    */
-    float V_ref1,V_ref2,V_ref3,X,Y,Z,Tx,Ty,T0,Ta, Tb, Tc;
+    float V_ref1,V_ref2,V_ref3,X,Y,Z,Tx,Ty,Ta, Tb, Tc;
     int8_t A,B,C,N=0;
     V_ref1 = V_AlphaBeta_name->V_beta;
     V_ref2 = (1.7320508f * V_AlphaBeta_name->V_alpha -V_AlphaBeta_name->V_beta)/2; // sqrt(3)=1.7320508f
@@ -172,21 +165,6 @@ void SVPWM_Transf(Voltage_AlphaBeta *V_AlphaBeta_name,float Udc,float Tpwm)
     if(V_ref3>0) C=1;
     else C=0;
     N=4*C+2*B+A;
-    switch(N)
-    {
-        case 1://扇区2
-            break;
-        case 2://扇区6
-            break;
-        case 3://扇区1
-            break;
-        case 4://扇区4
-            break;
-        case 5://扇区3
-            break;
-        case 6://扇区5
-            break;
-    }
     /*    非零与零矢量作用时间   */
     X=(1.7320508f * Tpwm * V_AlphaBeta_name->V_beta) / Udc;
     Y=(0.8660254f * Tpwm * V_AlphaBeta_name->V_beta + 1.5f * Tpwm * V_AlphaBeta_name->V_alpha) / Udc;  // sqrt(3)/2=0.8660254f
@@ -194,22 +172,22 @@ void SVPWM_Transf(Voltage_AlphaBeta *V_AlphaBeta_name,float Udc,float Tpwm)
     switch(N)
     {
         case 1://扇区2
-            Tx=Z; Ty=Y; T0=(Tpwm-Tx-Ty)/2;
+            Tx=Z; Ty=Y;
             break;
         case 2://扇区6
-            Tx=Y; Ty=-X; T0=(Tpwm-Tx-Ty)/2;
+            Tx=Y; Ty=-X;
             break;
         case 3://扇区1
-            Tx=-Z; Ty=X; T0=(Tpwm-Tx-Ty)/2;
+            Tx=-Z; Ty=X;
             break;
         case 4://扇区4
-            Tx=-X; Ty=Z; T0=(Tpwm-Tx-Ty)/2;
+            Tx=-X; Ty=Z;
             break;
         case 5://扇区3
-            Tx=X; Ty=-Y; T0=(Tpwm-Tx-Ty)/2;
+            Tx=X; Ty=-Y;
             break;
         case 6://扇区5
-            Tx=-Y; Ty=-Z; T0=(Tpwm-Tx-Ty)/2;
+            Tx=-Y; Ty=-Z;
             break;
         default:
             Tx = 0.0f; Ty = 0.0f;

@@ -22,6 +22,7 @@ extern ADC_HandleTypeDef hadc1;
 extern ADC_HandleTypeDef hadc2;
 extern ADC_HandleTypeDef hadc3;
 extern MotorADC_RawTypeDef ADC_Raw;
+extern volatile uint32_t g_adc_seq;
 extern volatile uint32_t g_fast_cycles;
 extern volatile uint32_t g_fast_cycles_max;
 extern volatile float g_fast_load_percent;

@@ -197,8 +197,6 @@ static void MarkControl(uint32_t now)
 
 static void StopMotor(void)
 {
-    if (Motor_GetState() == motor_state_identify)//如果正在参数辨识，先中止辨识
-        Motor_Identify_Abort(motor_identify_fail_not_stopped);
     Motor_SetSpeedRef(0.0f); 
     Motor_SetState(motor_state_idle);
 }
@@ -271,10 +269,11 @@ void Motor_CAN_Init(void)
         s_stats.last_error_code = HAL_CAN_GetError(&hcan1); return;
     }
 
-    HAL_NVIC_SetPriority(CAN1_RX0_IRQn, 3U, 0U);//CAN接收中断优先级比总线错误中断高，避免总线错误中断打断接收中断
-    HAL_NVIC_EnableIRQ(CAN1_RX0_IRQn);          //开启CAN接收中断
-    HAL_NVIC_SetPriority(CAN1_SCE_IRQn, 3U, 1U);//CAN总线错误中断优先级比接收中断低，避免总线错误中断打断接收中断
-    HAL_NVIC_EnableIRQ(CAN1_SCE_IRQn);          //开启CAN总线 错误中断
+    /* GROUP_4 下 CAN 接收与错误中断同设抢占优先级 6，避免同句柄重入且兼容后续 FreeRTOS */
+    HAL_NVIC_SetPriority(CAN1_RX0_IRQn, 6U, 0U);
+    HAL_NVIC_EnableIRQ(CAN1_RX0_IRQn);
+    HAL_NVIC_SetPriority(CAN1_SCE_IRQn, 6U, 0U);
+    HAL_NVIC_EnableIRQ(CAN1_SCE_IRQn);
     s_init_ok = 1;                              //标记CAN初始化成功
 
 }
@@ -322,32 +321,23 @@ void Motor_CAN_SendStatus(void)
 {
     uint8_t data[8] = {0};//每个 data[i] 是 1 字节，也就是 8 位
     Motor_State state = Motor_GetState();
-    float speed = (state == motor_state_smo_run) ? SMO_Output.speed_rpm : g_motor_speed;
+    float speed = g_motor_speed;
 
-    //把速度参考值、实际速度值、电机状态、控制模式、保护故障值、CAN可用标志、CAN拥有运行控制权标志、CAN控制超时停止标志、SMO角度有效标志打包发送
+    //把速度参考值、实际速度值、电机状态、控制模式、保护故障值、CAN标志打包发送
     PutU16(&data[0], (uint16_t)ScaleS16(g_speed_ref_rpm, 1.0f));//把速度参考值
     PutU16(&data[2], (uint16_t)ScaleS16(speed, 1.0f));          //把实际速度值
     data[4] = (uint8_t)state; data[5] = (uint8_t)Motor_GetControlMode();//把电机状态和控制模式
     data[6] = (uint8_t)g_protect.Fault;//把保护故障值
-    //把CAN可用、CAN拥有运行控制权、CAN控制超时停止、SMO角度有效标志打包
     data[7] = (uint8_t)(s_can_available | (s_can_owns_run << 1) |
-                       (s_timeout_stopping << 2) | (SMO_Output.angle_valid << 3));
+                       (s_timeout_stopping << 2));
     (void)SendFrame(MOTOR_CAN_ID_STATUS, data, 8U);//发送状态帧
     
-    //把电流、母线电压、堵转保护需要的速度斜坡、参数辨识结果打包发送：float -> int16_t/uint16_t
+    //把电流、母线电压、当前斜坡速度打包发送：float -> int16_t/uint16_t
     PutU16(&data[0], (uint16_t)ScaleS16(I_dq.Id, 100.0f));
     PutU16(&data[2], (uint16_t)ScaleS16(I_dq.Iq, 100.0f));
     PutU16(&data[4], ScaleU16(foc_input.Udc, 100.0f));
     PutU16(&data[6], (uint16_t)ScaleS16(g_speed_ref_now_rpm, 1.0f));
     (void)SendFrame(MOTOR_CAN_ID_RUNTIME, data, 8U);//发送运行时帧
-    
-    //把参数辨识结果打包发送：float -> uint16_t
-    PutU16(&data[0], ScaleU16(g_motor_identify.Rs, 1000.0f));
-    PutU16(&data[2], ScaleU16(g_motor_identify.Ls, 1000000.0f));
-    data[4] = (uint8_t)g_motor_identify.State;
-    data[5] = (uint8_t)g_motor_identify.Fail; 
-    data[6] = data[7] = 0U;
-    (void)SendFrame(MOTOR_CAN_ID_PARAMETER, data, 8U);
 }
 
 /* @brief 发送心跳帧：还在线，并顺便上报当前基本状态
@@ -444,7 +434,7 @@ static void ProcessControl(uint8_t command, uint8_t parameter, uint32_t now)
         if ((g_protect.Fault != Fault_NONE) || (state == motor_state_fault))
             Motor_CAN_SendResponse(command, MOTOR_CAN_RESULT_FAILED, MOTOR_CAN_REASON_FAULT_ACTIVE);
         //如果参数超出范围，返回失败响应
-        else if (parameter > (uint8_t)motor_control_smo)
+        else if (parameter > (uint8_t)motor_control_encoder)
             Motor_CAN_SendResponse(command, MOTOR_CAN_RESULT_FAILED, MOTOR_CAN_REASON_MODE_INVALID);
         //如果模式切换失败，返回失败响应
         else if (Motor_SetControlMode((Motor_ControlMode)parameter) == 0U)
@@ -489,8 +479,8 @@ static void HandleTimeout(uint32_t now)
     }
     if (s_timeout_stopping == 0U) return;//如果没有超时停止标志，则不需要处理
     state = Motor_GetState();
-    //如果电机处于有感FOC或无感FOC状态，且速度参考值大于0.5rpm或实际速度大于30rpm，则不停止电机
-    if ((state == motor_state_encoder_run) || (state == motor_state_smo_run)) {
+    //如果电机处于编码器闭环状态，且速度参考值大于0.5rpm或实际速度大于30rpm，则继续等待减速
+    if (state == motor_state_encoder_run) {
         if (((fabsf(g_speed_ref_now_rpm) > 0.5f) || (fabsf(g_motor_speed) > 30.0f)) &&
             ((uint32_t)(now - s_timeout_tick) < CAN_STOP_MAX_MS)) 
                 return;

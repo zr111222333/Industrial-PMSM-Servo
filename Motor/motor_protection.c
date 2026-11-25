@@ -43,20 +43,13 @@ void Motor_Protect_FastCheck(void)
 {
     Motor_State state = Motor_GetState();
     float i_abs;
-    /* 已有故障，或者电机不在对齐、参数辨识、开环、闭环运行状态时，不检查  */
-    if ((g_protect.Fault != Fault_NONE) || ((state != motor_state_align) && (state != motor_state_identify) && (state != motor_state_open_loop) 
-                                        && (state != motor_state_encoder_run) && (state != motor_state_smo_run)))
+    /* 已有故障，或者电机不在对齐、编码器闭环运行状态时，不检查 */
+    if ((g_protect.Fault != Fault_NONE) ||
+        ((state != motor_state_align) && (state != motor_state_encoder_run)))
     {
-        return;
-    }
-    /*   检查软件要求驱动开启时，PF10是否被硬件拉成关断状态   */
-    if (PMSM_Driver_ShutdownDetected() != 0U)
-    {
-        Motor_Protect_Trip(Fault_Driver_Shutdown);
         return;
     }
 
-    
     i_abs = fmaxf(fabsf(I_abc.Ia), fmaxf(fabsf(I_abc.Ib), fabsf(I_abc.Ic)));
     if (i_abs > g_protect.Over_Current_Thr)
     {
@@ -85,10 +78,7 @@ void Motor_Protect_Check(void)
         return;
     }
     if ((state != motor_state_align) &&
-        (state != motor_state_identify) &&
-        (state != motor_state_open_loop) &&
-        (state != motor_state_encoder_run)&&
-        (state != motor_state_smo_run))
+        (state != motor_state_encoder_run))
     {
         g_protect.Stall_cnt = 0;
         s_phase_current_lpf[0] = s_phase_current_lpf[1] = s_phase_current_lpf[2] = 0.0f;
@@ -97,7 +87,7 @@ void Motor_Protect_Check(void)
     }
 
     /* 只在闭环转速跟稳后统计，启动、低速和正反转过渡时清零。 */
-    if (((state == motor_state_encoder_run) || (state == motor_state_smo_run)) &&//闭环转速跟稳后才统计，开环状态下三相电流本来就可能不平衡
+    if ((state == motor_state_encoder_run) &&//闭环转速跟稳后才统计
         (speed_ref_is_ramping == 0U) &&     //速度不能正在斜坡变化，正反转经过0rpm本来就是正常过程，不能在这个阶段累计堵转时间
         (fabsf(speed_rpm) >= PHASE_LOSS_SPEED_MIN_RPM) &&//低速时电流波形不稳定
         (speed_rpm * g_speed_ref_now_rpm > 0.0f) &&     //实际转向必须和目标转向相同
@@ -132,9 +122,7 @@ void Motor_Protect_Check(void)
     }
 
 
-    if (PMSM_Driver_ShutdownDetected() != 0U)
-        fault = Fault_Driver_Shutdown;
-    else if(i_abs > g_protect.Over_Current_Thr)
+    if(i_abs > g_protect.Over_Current_Thr)
         fault = Fault_Over_Current;
     else if(temp > g_protect.Over_Temp_Thr)
         fault = Fault_Over_Temp;
@@ -148,7 +136,7 @@ void Motor_Protect_Check(void)
         /* 正在加减速或正反转过渡，不认为是堵转 */
         g_protect.Stall_cnt = 0U;
     }
-    else if ((state == motor_state_open_loop || state == motor_state_encoder_run || state == motor_state_smo_run)
+    else if ((state == motor_state_encoder_run)
                                     && fabsf(speed_rpm) < g_protect.Speed_Min_Rpm && fabsf(foc_input.Iq_ref) > 0.1f)
     {
         g_protect.Stall_cnt++;

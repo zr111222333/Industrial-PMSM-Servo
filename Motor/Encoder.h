@@ -21,6 +21,8 @@
 #define Encoder_elec_angel_read       0U    /*    电角度已校准则只读    */
 #define Encoder_elec_angel_calibrate  1U    /*    电角度0位校准使能    */
 extern volatile float g_encoder_elec_angle; /*    编码器电角度,直接使用变量，避免函数获取角度，提高运行速度，工程优化，0~2π */
+extern volatile int32_t g_encoder_cnt_total; /*    累计多圈编码器脉冲数，供Watch与上层读取 */
+extern volatile uint32_t g_encoder_z_cnt;    /*    Z相触发计数，供上电手转核验 */
 
 
 
