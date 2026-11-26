@@ -176,7 +176,11 @@ static void Task_Monitor(void *pvParameters)
                 g_fast_load_max_percent = 0.0f;
             }
 
-            printf("%.4f,%.2f,%.2f,%.3f,%.3f,%.2f,%.2f,%u,%u,%ld\r\n",
+            printf("%.3f,%.3f,%.3f,%.3f,%.4f,%.2f,%.2f,%.3f,%.3f,%.2f,%.2f,%u,%u,%ld\r\n",
+                   I_abc.Ia,
+                   I_abc.Ib,
+                   I_abc.Ic,
+                   (I_abc.Ia + I_abc.Ib + I_abc.Ic),
                    encoder_theta,
                    encoder_speed_rpm,
                    g_speed_ref_now_rpm,

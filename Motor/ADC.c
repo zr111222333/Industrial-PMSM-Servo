@@ -124,7 +124,7 @@ void Motor_ADC1_Init(void)
     sConfigInj.InjectedNbrOfConversion = 1; // ADC1是1个
     sConfigInj.InjectedOffset = 0;
     sConfigInj.InjectedRank = 1;
-    sConfigInj.InjectedSamplingTime = ADC_SAMPLETIME_3CYCLES;
+    sConfigInj.InjectedSamplingTime = ADC_SAMPLETIME_15CYCLES;
     HAL_ADCEx_InjectedConfigChannel(&hadc1, &sConfigInj);
 }
 
@@ -158,7 +158,7 @@ void Motor_ADC2_Init(void)
     sConfigInj.InjectedNbrOfConversion = 1; // ADC2是1个
     sConfigInj.InjectedOffset = 0;
     sConfigInj.InjectedRank = 1;
-    sConfigInj.InjectedSamplingTime = ADC_SAMPLETIME_3CYCLES;
+    sConfigInj.InjectedSamplingTime = ADC_SAMPLETIME_15CYCLES;
     HAL_ADCEx_InjectedConfigChannel(&hadc2, &sConfigInj);
 }
 
@@ -192,7 +192,7 @@ void Motor_ADC3_Init(void)
     sConfigInj.InjectedNbrOfConversion = 1; // ADC3是1个
     sConfigInj.InjectedOffset = 0;
     sConfigInj.InjectedRank = 1;
-    sConfigInj.InjectedSamplingTime = ADC_SAMPLETIME_3CYCLES;
+    sConfigInj.InjectedSamplingTime = ADC_SAMPLETIME_15CYCLES;
     HAL_ADCEx_InjectedConfigChannel(&hadc3, &sConfigInj);
 }
 
@@ -274,7 +274,7 @@ void Motor_ADC_Get_Current_Offset(void)
     uint32_t start_tick = HAL_GetTick();
     uint16_t count = 0U;
 
-    while (count < 50U)
+    while (count < 200U)
     {
         if (g_adc_seq != last_seq)
         {

@@ -16,7 +16,7 @@
 #define Encoder_Period (4000U - 1U) /* 编码器线数*4，1000线编码器4倍频后4000 */
 // #define PI 3.14159265358979323846f
 #define MOTOR_POLE_PAIRS 4U         /* 电机极对数，根据实际电机修改 */
-#define Speed_LPF_Alpha  0.2f 
+#define Speed_LPF_Alpha  0.5f 
 
 #define Encoder_elec_angel_read       0U    /*    电角度已校准则只读    */
 #define Encoder_elec_angel_calibrate  1U    /*    电角度0位校准使能    */

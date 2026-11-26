@@ -4,7 +4,7 @@
 #include "main.h"
 
 #define Align_Time_ms       2000U   /* 转子对齐时间 (ms) */
-#define Align_Id            0.5f    /* 转子对齐时施加的 d 轴电流 (A) */
+#define Align_Id            1.5f    /* 转子对齐时施加的 d 轴电流 (A) */
 
 typedef enum
 {

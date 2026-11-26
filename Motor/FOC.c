@@ -128,11 +128,17 @@ void RevPark_Transf(Voltage_DQ *V_dq_name,float theta,Voltage_AlphaBeta *V_Alpha
 
 
 /*     CLAEK±ä»»     */
-void Clark_Transf(Current_ABC *I_abc_name,Current_AlphaBeta *I_AlphaBeta_name)
+// void Clark_Transf(Current_ABC *I_abc_name,Current_AlphaBeta *I_AlphaBeta_name)
+// {
+//     I_AlphaBeta_name->I_alpha = I_abc_name->Ia;
+//     I_AlphaBeta_name->I_beta  = (I_abc_name->Ia + 2.0f * I_abc_name->Ib) * 0.57735026919f; // 1/sqrt(3)
+// }
+void Clark_Transf(Current_ABC *I_abc_name, Current_AlphaBeta *I_AlphaBeta_name)
 {
-    I_AlphaBeta_name->I_alpha = I_abc_name->Ia;
-    I_AlphaBeta_name->I_beta  = (I_abc_name->Ia + 2.0f * I_abc_name->Ib) * 0.57735026919f; // 1/sqrt(3)
+    I_AlphaBeta_name->I_alpha = (2.0f * I_abc_name->Ia - I_abc_name->Ib - I_abc_name->Ic) * 0.3333333333f;
+    I_AlphaBeta_name->I_beta  = (I_abc_name->Ib - I_abc_name->Ic) * 0.57735026919f;
 }
+
 
 /*     Park±ä»»     */
 void Park_Transf(Current_AlphaBeta *I_AlphaBeta_name,float theta,Current_DQ *I_dq_name)
