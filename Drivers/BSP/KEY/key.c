@@ -1,77 +1,97 @@
 #include "./BSP/KEY/key.h"
-#include "./SYSTEM/delay/delay.h"
 
 
 /**
- * @brief       °´¼ü³õÊ¼»¯º¯Êı
- * @param       ÎŞ
- * @retval      ÎŞ
+ * @brief       æŒ‰é”®åˆå§‹åŒ–å‡½æ•°
+ * @param       æ— 
+ * @retval      æ— 
  */
 void key_init(void)
 {
-    GPIO_InitTypeDef gpio_init_struct;                          /* GPIOÅäÖÃ²ÎÊı´æ´¢±äÁ¿ */
-    KEY0_GPIO_CLK_ENABLE();                                     /* KEY0Ê±ÖÓÊ¹ÄÜ */
-    KEY1_GPIO_CLK_ENABLE();                                     /* KEY1Ê±ÖÓÊ¹ÄÜ */
-    KEY2_GPIO_CLK_ENABLE();                                     /* KEY2Ê±ÖÓÊ¹ÄÜ */
+    GPIO_InitTypeDef gpio_init_struct;                          /* GPIOé…ç½®å‚æ•°å­˜å‚¨å˜é‡ */
+    KEY0_GPIO_CLK_ENABLE();                                     /* KEY0æ—¶é’Ÿä½¿èƒ½ */
+    KEY1_GPIO_CLK_ENABLE();                                     /* KEY1æ—¶é’Ÿä½¿èƒ½ */
+    KEY2_GPIO_CLK_ENABLE();                                     /* KEY2æ—¶é’Ÿä½¿èƒ½ */
 
-    gpio_init_struct.Pin = KEY0_GPIO_PIN;                       /* KEY0Òı½Å */
-    gpio_init_struct.Mode = GPIO_MODE_INPUT;                    /* ÊäÈë */
-    gpio_init_struct.Pull = GPIO_PULLUP;                        /* ÉÏÀ­ */
-    gpio_init_struct.Speed = GPIO_SPEED_FREQ_HIGH;              /* ¸ßËÙ */
-    HAL_GPIO_Init(KEY0_GPIO_PORT, &gpio_init_struct);           /* KEY0Òı½ÅÄ£Ê½ÉèÖÃ,ÉÏÀ­ÊäÈë */
+    gpio_init_struct.Pin = KEY0_GPIO_PIN;                       /* KEY0å¼•è„š */
+    gpio_init_struct.Mode = GPIO_MODE_INPUT;                    /* è¾“å…¥ */
+    gpio_init_struct.Pull = GPIO_PULLUP;                        /* ä¸Šæ‹‰ */
+    gpio_init_struct.Speed = GPIO_SPEED_FREQ_HIGH;              /* é«˜é€Ÿ */
+    HAL_GPIO_Init(KEY0_GPIO_PORT, &gpio_init_struct);           /* KEY0å¼•è„šæ¨¡å¼è®¾ç½®,ä¸Šæ‹‰è¾“å…¥ */
 
-    gpio_init_struct.Pin = KEY1_GPIO_PIN;                       /* KEY1Òı½Å */
-    gpio_init_struct.Mode = GPIO_MODE_INPUT;                    /* ÊäÈë */
-    gpio_init_struct.Pull = GPIO_PULLUP;                        /* ÉÏÀ­ */
-    gpio_init_struct.Speed = GPIO_SPEED_FREQ_HIGH;              /* ¸ßËÙ */
-    HAL_GPIO_Init(KEY1_GPIO_PORT, &gpio_init_struct);           /* KEY1Òı½ÅÄ£Ê½ÉèÖÃ,ÉÏÀ­ÊäÈë */
+    gpio_init_struct.Pin = KEY1_GPIO_PIN;                       /* KEY1å¼•è„š */
+    gpio_init_struct.Mode = GPIO_MODE_INPUT;                    /* è¾“å…¥ */
+    gpio_init_struct.Pull = GPIO_PULLUP;                        /* ä¸Šæ‹‰ */
+    gpio_init_struct.Speed = GPIO_SPEED_FREQ_HIGH;              /* é«˜é€Ÿ */
+    HAL_GPIO_Init(KEY1_GPIO_PORT, &gpio_init_struct);           /* KEY1å¼•è„šæ¨¡å¼è®¾ç½®,ä¸Šæ‹‰è¾“å…¥ */
 
-    gpio_init_struct.Pin = KEY2_GPIO_PIN;                       /* KEY2Òı½Å */
-    gpio_init_struct.Mode = GPIO_MODE_INPUT;                    /* ÊäÈë */
-    gpio_init_struct.Pull = GPIO_PULLUP;                        /* ÉÏÀ­ */
-    gpio_init_struct.Speed = GPIO_SPEED_FREQ_HIGH;              /* ¸ßËÙ */
-    HAL_GPIO_Init(KEY2_GPIO_PORT, &gpio_init_struct);           /* KEY2Òı½ÅÄ£Ê½ÉèÖÃ,ÉÏÀ­ÊäÈë */
+    gpio_init_struct.Pin = KEY2_GPIO_PIN;                       /* KEY2å¼•è„š */
+    gpio_init_struct.Mode = GPIO_MODE_INPUT;                    /* è¾“å…¥ */
+    gpio_init_struct.Pull = GPIO_PULLUP;                        /* ä¸Šæ‹‰ */
+    gpio_init_struct.Speed = GPIO_SPEED_FREQ_HIGH;              /* é«˜é€Ÿ */
+    HAL_GPIO_Init(KEY2_GPIO_PORT, &gpio_init_struct);           /* KEY2å¼•è„šæ¨¡å¼è®¾ç½®,ä¸Šæ‹‰è¾“å…¥ */
 
 }
 
 /**
- * @brief       °´¼üÉ¨Ãèº¯Êı
- * @note        ¸Ãº¯ÊıÓĞÏìÓ¦ÓÅÏÈ¼¶(Í¬Ê±°´ÏÂ¶à¸ö°´¼ü): WK_UP > KEY2 > KEY1 > KEY0!!
- * @param       mode:0 / 1, ¾ßÌåº¬ÒåÈçÏÂ:
- *   @arg       0,  ²»Ö§³ÖÁ¬Ğø°´(µ±°´¼ü°´ÏÂ²»·ÅÊ±, Ö»ÓĞµÚÒ»´Îµ÷ÓÃ»á·µ»Ø¼üÖµ,
- *                  ±ØĞëËÉ¿ªÒÔºó, ÔÙ´Î°´ÏÂ²Å»á·µ»ØÆäËû¼üÖµ)
- *   @arg       1,  Ö§³ÖÁ¬Ğø°´(µ±°´¼ü°´ÏÂ²»·ÅÊ±, Ã¿´Îµ÷ÓÃ¸Ãº¯Êı¶¼»á·µ»Ø¼üÖµ)
- * @retval      ¼üÖµ, ¶¨ÒåÈçÏÂ:
- *              KEY0_PRES, 1, KEY0°´ÏÂ
- *              KEY1_PRES, 2, KEY1°´ÏÂ
- *              KEY2_PRES, 3, KEY2°´ÏÂ
- *              WKUP_PRES, 4, WKUP°´ÏÂ
+ * @brief       æŒ‰é”®æ‰«æå‡½æ•°
+ * @note        è¯¥å‡½æ•°æœ‰å“åº”ä¼˜å…ˆçº§(åŒæ—¶æŒ‰ä¸‹å¤šä¸ªæŒ‰é”®): WK_UP > KEY2 > KEY1 > KEY0!!
+ * @param       mode:0 / 1, å…·ä½“å«ä¹‰å¦‚ä¸‹:
+ *   @arg       0,  ä¸æ”¯æŒè¿ç»­æŒ‰(å½“æŒ‰é”®æŒ‰ä¸‹ä¸æ”¾æ—¶, åªæœ‰ç¬¬ä¸€æ¬¡è°ƒç”¨ä¼šè¿”å›é”®å€¼,
+ *                  å¿…é¡»æ¾å¼€ä»¥å, å†æ¬¡æŒ‰ä¸‹æ‰ä¼šè¿”å›å…¶ä»–é”®å€¼)
+ *   @arg       1,  æ”¯æŒè¿ç»­æŒ‰(å½“æŒ‰é”®æŒ‰ä¸‹ä¸æ”¾æ—¶, æ¯æ¬¡è°ƒç”¨è¯¥å‡½æ•°éƒ½ä¼šè¿”å›é”®å€¼)
+ * @retval      é”®å€¼, å®šä¹‰å¦‚ä¸‹:
+ *              KEY0_PRES, 1, KEY0æŒ‰ä¸‹
+ *              KEY1_PRES, 2, KEY1æŒ‰ä¸‹
+ *              KEY2_PRES, 3, KEY2æŒ‰ä¸‹
+ *              WKUP_PRES, 4, WKUPæŒ‰ä¸‹
+ */
+/**
+ * @brief       éé˜»å¡å‘¨æœŸæŒ‰é”®æ‰«æå‡½æ•°ï¼ˆæ¨èåœ¨ 10ms å‘¨æœŸä»»åŠ¡ä¸­è°ƒç”¨ï¼Œè¿ç»­ä¸¤æ¬¡é‡‡æ ·ä¸€è‡´å®Œæˆæ¶ˆæŠ–ï¼‰
+ * @param       mode: 0-å•æ¬¡è§¦å‘ï¼›1-æ”¯æŒè¿æŒ‰
+ * @retval      KEY0_PRES / KEY1_PRES / KEY2_PRES / 0
  */
 uint8_t key_scan(uint8_t mode)
 {
-    static uint8_t key_up = 1;  /* °´¼ü°´ËÉ¿ª±êÖ¾ */
-    uint8_t keyval = 0;
+    static uint8_t key_up = 1U;
+    static uint8_t last_raw = 0U;
+    uint8_t raw = 0U;
+    uint8_t keyval = 0U;
 
-    if (mode) key_up = 1;       /* Ö§³ÖÁ¬°´ */
-
-    if (key_up && (KEY0 == 0 || KEY1 == 0 || KEY2 == 0))  /* °´¼üËÉ¿ª±êÖ¾Îª1, ÇÒÓĞÈÎÒâÒ»¸ö°´¼ü°´ÏÂÁË */
+    if (KEY0 == 0)
     {
-        delay_ms(10);           /* È¥¶¶¶¯ */
-        key_up = 0;
-
-        if (KEY0 == 0)  keyval = KEY0_PRES;
-
-        if (KEY1 == 0)  keyval = KEY1_PRES;
-
-        if (KEY2 == 0)  keyval = KEY2_PRES;
-
+        raw = KEY0_PRES;
     }
-    else if (KEY0 == 1 && KEY1 == 1 && KEY2 == 1)         /* Ã»ÓĞÈÎºÎ°´¼ü°´ÏÂ, ±ê¼Ç°´¼üËÉ¿ª */
+    else if (KEY1 == 0)
     {
-        key_up = 1;
+        raw = KEY1_PRES;
+    }
+    else if (KEY2 == 0)
+    {
+        raw = KEY2_PRES;
     }
 
-    return keyval;              /* ·µ»Ø¼üÖµ */
+    if (mode != 0U)
+    {
+        key_up = 1U;
+    }
+
+    if (raw != 0U)
+    {
+        /* è¿ç»­ä¸¤æ¬¡ 10ms é‡‡æ ·å‡ä¸ºåŒä¸€æŒ‰é”®æ‰ç¡®è®¤æŒ‰ä¸‹ï¼Œå½»åº•æ¶ˆé™¤é˜»å¡å¼ delay_ms */
+        if ((key_up != 0U) && (raw == last_raw))
+        {
+            key_up = 0U;
+            keyval = raw;
+        }
+    }
+    else
+    {
+        key_up = 1U;
+    }
+
+    last_raw = raw;
+    return keyval;
 }
 
 

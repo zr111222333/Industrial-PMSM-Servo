@@ -5,7 +5,8 @@
         }
     ],
     "settings": {
-        "commentTranslate.source": "TranSmart"
+        "commentTranslate.source": "Google",
+        "commentTranslate.hover.enabled": true
     },
     "extensions": {}
 }

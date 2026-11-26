@@ -5,7 +5,7 @@
 #include "./SYSTEM/sys/sys.h"
 
 /*******************************************************************************************************/
-/* 引脚 和 串口 定义 
+/* 引脚 和 串口 定义
  * 默认是针对USART1的.
  * 注意: 通过修改这12个宏定义,可以支持USART1~UART7任意一个串口.
  */
@@ -28,23 +28,17 @@
 /*******************************************************************************************************/
 
 #define USART_REC_LEN   200                     /* 定义最大接收字节数 200 */
-#define USART_EN_RX     1                       /* 使能（1）/禁止（0）串口1接收 */
+#define USART_EN_RX     0                       /* 仅用于 VOFA+ 发送，关闭 USART1 RX 中断（原 Pri=3 会侵入硬实时区） */
 #define RXBUFFERSIZE    1                       /* 缓存大小 */
 
 extern UART_HandleTypeDef g_uart1_handle;       /* UART句柄 */
 
+#if USART_EN_RX
 extern uint8_t  g_usart_rx_buf[USART_REC_LEN];  /* 接收缓冲,最大USART_REC_LEN个字节.末字节为换行符 */
 extern uint16_t g_usart_rx_sta;                 /* 接收状态标记 */
-extern uint8_t g_rx_buffer[RXBUFFERSIZE];       /* HAL库USART接收Buffer */
-
+extern uint8_t  g_rx_buffer[RXBUFFERSIZE];      /* HAL库USART接收Buffer */
+#endif
 
 void usart_init(uint32_t baudrate);             /* 串口初始化函数 */
 
 #endif
-
-
-
-
-
-
-

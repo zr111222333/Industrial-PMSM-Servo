@@ -265,22 +265,38 @@ void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
 }
 
 /**
- * @brief  电流零偏校准，电机停机、下桥全关时调用，采样50次取平均
+ * @brief  电流零偏校准：停机、功率桥关断、CH4 保持采样时调用，按 g_adc_seq 收满 50 个新样本取平均
  */
 void Motor_ADC_Get_Current_Offset(void)
 {
-    uint32_t Iu_sum = 0, Iv_sum = 0, Iw_sum = 0;
-    
-    for (uint16_t i = 0; i < 50; i++)
+    uint32_t Iu_sum = 0U, Iv_sum = 0U, Iw_sum = 0U;
+    uint32_t last_seq = g_adc_seq;
+    uint32_t start_tick = HAL_GetTick();
+    uint16_t count = 0U;
+
+    while (count < 50U)
     {
-        Iu_sum = HAL_ADCEx_InjectedGetValue(&hadc2, ADC_INJECTED_RANK_1) + Iu_sum;
-        Iv_sum = HAL_ADCEx_InjectedGetValue(&hadc1, ADC_INJECTED_RANK_1) + Iv_sum;
-        Iw_sum = HAL_ADCEx_InjectedGetValue(&hadc3, ADC_INJECTED_RANK_1) + Iw_sum;
-        HAL_Delay(1);
+        if (g_adc_seq != last_seq)
+        {
+            last_seq = g_adc_seq;
+            Iu_sum += HAL_ADCEx_InjectedGetValue(&hadc2, ADC_INJECTED_RANK_1);
+            Iv_sum += HAL_ADCEx_InjectedGetValue(&hadc1, ADC_INJECTED_RANK_1);
+            Iw_sum += HAL_ADCEx_InjectedGetValue(&hadc3, ADC_INJECTED_RANK_1);
+            count++;
+        }
+        else if ((HAL_GetTick() - start_tick) >= 100U)
+        {
+            /* 防止 CH4 未启动时死等 */
+            break;
+        }
     }
-    Iu_offset = (float)(Iu_sum / 50.0f);
-    Iv_offset = (float)(Iv_sum / 50.0f);
-    Iw_offset = (float)(Iw_sum / 50.0f);
+
+    if (count > 0U)
+    {
+        Iu_offset = (float)Iu_sum / (float)count;
+        Iv_offset = (float)Iv_sum / (float)count;
+        Iw_offset = (float)Iw_sum / (float)count;
+    }
 }
 
 /**

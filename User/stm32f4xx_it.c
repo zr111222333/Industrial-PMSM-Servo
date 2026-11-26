@@ -103,14 +103,11 @@ void UsageFault_Handler(void)
   }
 }
 
-/**
-  * @brief  This function handles SVCall exception.
-  * @param  None
-  * @retval None
-  */
-void SVC_Handler(void)
-{
-}
+/*
+ * SVC_Handler / PendSV_Handler / SysTick_Handler 已交由 FreeRTOS 移植层接管
+ * （见 User/FreeRTOSConfig.h 中的 vPortSVCHandler / xPortPendSVHandler / xPortSysTickHandler 宏映射）。
+ * HAL 1ms 时基已独立迁移至 User/hal_timebase_tim7.c（TIM7_IRQHandler）。
+ */
 
 /**
   * @brief  This function handles Debug Monitor exception.
@@ -119,25 +116,6 @@ void SVC_Handler(void)
   */
 void DebugMon_Handler(void)
 {
-}
-
-/**
-  * @brief  This function handles PendSVC exception.
-  * @param  None
-  * @retval None
-  */
-void PendSV_Handler(void)
-{
-}
-
-/**
-  * @brief  This function handles SysTick Handler.
-  * @param  None
-  * @retval None
-  */
-void SysTick_Handler(void)
-{
-  HAL_IncTick();
 }
 
 /******************************************************************************/

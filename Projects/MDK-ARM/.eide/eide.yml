@@ -18,13 +18,16 @@ virtualFolder:
         - path: ../../User/stm32f4xx_it.c
         - path: ../../Drivers/CMSIS/Device/ST/STM32F4xx/Source/Templates/system_stm32f4xx.c
         - path: ../../User/main.h
+        - path: ../../User/FreeRTOSConfig.h
+        - path: ../../User/hal_timebase_tim7.c
+        - path: ../../User/app_tasks.c
+        - path: ../../User/app_tasks.h
       folders: []
     - name: Drivers
       files: []
       folders:
         - name: SYSTEM
           files:
-            - path: ../../Drivers/SYSTEM/delay/delay.c
             - path: ../../Drivers/SYSTEM/sys/sys.c
             - path: ../../Drivers/SYSTEM/usart/usart.c
           folders: []
@@ -75,6 +78,18 @@ virtualFolder:
         - path: ../../Motor/Motor_CAN.c
         - path: ../../Motor/Motor_CAN.h
       folders: []
+    - name: Middlewares
+      files: []
+      folders:
+        - name: FreeRTOS
+          files:
+            - path: ../../Middlewares/FreeRTOS/src/list.c
+            - path: ../../Middlewares/FreeRTOS/src/queue.c
+            - path: ../../Middlewares/FreeRTOS/src/tasks.c
+            - path: ../../Middlewares/FreeRTOS/src/event_groups.c
+            - path: ../../Middlewares/FreeRTOS/portable/MemMang/heap_4.c
+            - path: ../../Middlewares/FreeRTOS/portable/RVDS/ARM_CM4F/port.c
+          folders: []
 dependenceList: []
 outDir: build
 miscInfo:
@@ -93,6 +108,8 @@ targets:
         - ../../Drivers/STM32F4xx_HAL_Driver/Inc
         - ../../Middlewares
         - ../../Motor
+        - ../../Middlewares/FreeRTOS/include
+        - ../../Middlewares/FreeRTOS/portable/RVDS/ARM_CM4F
         - .cmsis/include
         - RTE/_DC_MOTOR
       libList: []

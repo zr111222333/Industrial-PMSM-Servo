@@ -142,6 +142,11 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
         /* 1kHz 周期保护检测 */
         Motor_Protect_Check();
     }
+    else if (htim->Instance == TIM7)
+    {
+        /* TIM7 专用 HAL 1ms 时基 */
+        HAL_IncTick();
+    }
 }
 
 void SpeedLoop_TIM6_Start(void)

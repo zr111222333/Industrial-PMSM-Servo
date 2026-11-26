@@ -8,24 +8,24 @@ typedef struct
     __IO float Kp;
     __IO float Ki;
     __IO float Kd;
-    __IO float Kb; /* ¿¹±¥ºÍÏµÊı */
+    __IO float Kb; /* æŠ—é¥±å’Œç³»æ•° */
     __IO float Error;
     __IO float Error_Sum;
     __IO float Error_Last;
     __IO float SetPoint;
-    __IO float Output_raw;   /* Î´ÏŞ·ùµ±Ç°Êä³ö,ÓÃÓÚ¿¹±¥ºÍ¼ÆËã */  
-    __IO float Output;       /* µ±Ç°Êä³ö */
-    /* Êä³öÏŞ·ù£¬·ÀÖ¹ÒòÎªÄ¿±êÖµ´ï²»µ½¶ø»ı·ÖÑÏÖØÀÛ¼Æ */
-    __IO float OutMax;       /* Êä³öÉÏÏŞ */
-    __IO float OutMin;       /* Êä³öÏÂÏŞ */
+    __IO float Output_raw;   /* æœªé™å¹…å½“å‰è¾“å‡º,ç”¨äºæŠ—é¥±å’Œè®¡ç®— */  
+    __IO float Output;       /* å½“å‰è¾“å‡º */
+    /* è¾“å‡ºé™å¹…ï¼Œé˜²æ­¢å› ä¸ºç›®æ ‡å€¼è¾¾ä¸åˆ°è€Œç§¯åˆ†ä¸¥é‡ç´¯è®¡ */
+    __IO float OutMax;       /* è¾“å‡ºä¸Šé™ */
+    __IO float OutMin;       /* è¾“å‡ºä¸‹é™ */
 } PID_Struct;
 extern PID_Struct g_location_pid;
 extern PID_Struct g_speed_pid;
 extern PID_Struct g_current_pid_Id;
 extern PID_Struct g_current_pid_Iq;
 
-/* µçÁ÷»· */
-#define CURRENT_LOOP_BANDWIDTH_HZ  500.0f//²ÎÊı·â×°º¯ÊıÃûÖ±°×Ã÷ÁË
+/* ç”µæµç¯ */
+#define CURRENT_LOOP_BANDWIDTH_HZ  500.0f//å‚æ•°å°è£…å‡½æ•°åç›´ç™½æ˜äº†
 #define CURRENT_LOOP_OMEGA_C       3141.592654f /* 2*pi*500 */
 #define CURRENT_LOOP_TS_S          0.0001f
 #define I_Kp_defult         1.037f     //200Hz:0.415f  500Hz:1.037f
@@ -40,7 +40,7 @@ extern volatile float g_current_Ki;
 #define I_OutMax     8.0f
 #define I_OutMin    -8.0f
 
-/* ËÙ¶È»·³õÊ¼²ÎÊı£ºËÙ¶Èµ¥Î»rpm£¬Êä³öµ¥Î»A */
+/* é€Ÿåº¦ç¯åˆå§‹å‚æ•°ï¼šé€Ÿåº¦å•ä½rpmï¼Œè¾“å‡ºå•ä½A */
 #define S_Kp         0.0075f      //     0.0075f
 #define S_Ki         0.000004f   //    0.0000 04f 
 #define S_Kd         0
