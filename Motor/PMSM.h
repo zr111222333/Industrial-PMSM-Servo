@@ -7,8 +7,8 @@
 #define CW     1    /* 顺时针 */
 #define CCW    0    /* 逆时针 */
 
-/* 速度环每5ms允许变化2rpm，即400rpm/s；可按机械负载调整 */
-#define SPEED_REF_RAMP_STEP_RPM  2.0f
+/* 速度环每1ms允许变化0.4rpm，即400rpm/s；可按机械负载调整 ，防加减速猛冲*/
+#define SPEED_REF_RAMP_STEP_RPM  0.4f
 
 extern volatile float g_motor_speed;
 extern volatile float g_speed_ref_rpm;

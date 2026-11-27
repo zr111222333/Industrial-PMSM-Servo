@@ -15,8 +15,11 @@
 #define Encoder_TIM TIM3
 #define Encoder_Period (4000U - 1U) /* 编码器线数*4，1000线编码器4倍频后4000 */
 // #define PI 3.14159265358979323846f
-#define MOTOR_POLE_PAIRS 4U         /* 电机极对数，根据实际电机修改 */
-#define Speed_LPF_Alpha  0.5f 
+#define MOTOR_POLE_PAIRS         4U         /* 电机极对数，根据实际电机修改 */
+#define Speed_LPF_Alpha          0.5f
+#define ENCODER_CPR              4000.0f    /* 1000 线 * 4 倍频 */
+#define ENCODER_SPEED_WINDOW_MS  8U        /* 8ms 滑动窗口：1 脉冲 = 1.875 rpm */
+#define ENCODER_SPEED_LPF_ALPHA  0.3f       /* 1kHz 下轻度一阶滤波（fc≈57Hz，滞后约 2.3ms） */
 
 #define Encoder_elec_angel_read       0U    /*    电角度已校准则只读    */
 #define Encoder_elec_angel_calibrate  1U    /*    电角度0位校准使能    */
@@ -33,6 +36,8 @@ int32_t Encoder_Get_Cnt(void);
 void Encoder_CNT_Update_MultiTurn(void); /*    获取编码器CNT值   */
 float Encoder_Angle(void);               /*    编码器获取机械角度   */
 float Encoder_ElecAngle(uint8_t calibrate_enable);/*    编码器获取电角度   */
-float Encoder_Speed(void);               /*    编码器计算速度：TIM6调用   */
+float Encoder_Speed(void);               /*    编码器计算速度：200Hz旧版保留   */
+void Encoder_Speed_Reset(void);
+float Encoder_Speed_1kHz_RPM(void);      /*    1kHz 8ms滑动窗口测速 (rpm)   */
 
 #endif

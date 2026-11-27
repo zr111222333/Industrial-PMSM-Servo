@@ -1,17 +1,17 @@
 /*
- * ´¿±àÂëÆ÷ 200Hz ËÙ¶È±Õ»·£¨TIM6 1kHz ÖÜÆÚÖÐ¶Ï£¬5 ·ÖÆµÖ´ÐÐËÙ¶È»·£©
+ * çº¯ç¼–ç å™¨ 1kHz é€Ÿåº¦é—­çŽ¯ï¼ˆTIM6 1kHz å‘¨æœŸä¸­æ–­ + 8ms æ»‘åŠ¨çª—å£æµ‹é€Ÿï¼‰
  */
 #include "PMSM.h"
 
-volatile float g_motor_speed = 0.0f;           /* ±àÂëÆ÷¼ÆËãµÄ»úÐµ×ªËÙ (rpm) */
-volatile float g_PMSM_Speed_NowUse_rpm = 0.0f; /* µ±Ç°ËÙ¶È»·Êµ¼ÊÊ¹ÓÃµÄ·´À¡×ªËÙ (rpm) */
-volatile float g_speed_ref_rpm = 200.0f;       /* ×îÖÕÄ¿±êËÙ¶È (rpm) */
-volatile float g_speed_ref_now_rpm = 0.0f;     /* Ð±ÆÂºóµÄµ±Ç°ËÙ¶È¸ø¶¨ (rpm) */
+volatile float g_motor_speed = 0.0f;           /* ç¼–ç å™¨è®¡ç®—çš„æœºæ¢°è½¬é€Ÿ (rpm) */
+volatile float g_PMSM_Speed_NowUse_rpm = 0.0f; /* å½“å‰é€Ÿåº¦çŽ¯å®žé™…ä½¿ç”¨çš„åé¦ˆè½¬é€Ÿ (rpm) */
+volatile float g_speed_ref_rpm = 200.0f;       /* æœ€ç»ˆç›®æ ‡é€Ÿåº¦ (rpm) */
+volatile float g_speed_ref_now_rpm = 0.0f;     /* æ–œå¡åŽçš„å½“å‰é€Ÿåº¦ç»™å®š (rpm) */
 static Motor_State s_last_speed_loop_state = motor_state_idle;
 
 TIM_HandleTypeDef htim6;
 
-/* Õý·´×ª¹ýÁãÊ±Çå³ýËÙ¶È PI ÀúÊ·£¬·ÀÖ¹Ô­·½Ïò»ý·Ö¼ÌÐøÊä³ö */
+/* æ­£åè½¬è¿‡é›¶æ—¶æ¸…é™¤é€Ÿåº¦ PI åŽ†å²ï¼Œé˜²æ­¢åŽŸæ–¹å‘ç§¯åˆ†ç»§ç»­è¾“å‡º */
 static void Motor_SpeedPid_ClearForReverse(void)
 {
     g_speed_pid.Error = 0.0f;
@@ -22,7 +22,7 @@ static void Motor_SpeedPid_ClearForReverse(void)
     foc_input.Iq_ref = 0.0f;
 }
 
-/* ½×ÌÝÐ±ÆÂ¸üÐÂÄ¿±ê×ªËÙ£¬·´×ª¹ýÁãÊ±Çå»ý·Ö */
+/* é˜¶æ¢¯æ–œå¡æ›´æ–°ç›®æ ‡è½¬é€Ÿï¼Œåè½¬è¿‡é›¶æ—¶æ¸…ç§¯åˆ† */
 static void Motor_SpeedRefRamp_Update(void)
 {
     float speed_ref_before = g_speed_ref_now_rpm;
@@ -66,7 +66,7 @@ void Motor_SetDirection(uint8_t dir)
     g_speed_ref_rpm = (dir == CCW) ? -speed_abs : speed_abs;
 }
 
-/* TIM6: 1kHz ÖÜÆÚÖÐ¶Ï£¬ÓÃÓÚ±àÂëÆ÷¶àÈ¦ÀÛ¼Æ¡¢200Hz ËÙ¶È»·ºÍ 1kHz ±£»¤ */
+/* TIM6: 1kHz å‘¨æœŸä¸­æ–­ï¼Œç”¨äºŽç¼–ç å™¨å¤šåœˆç´¯è®¡ã€1kHz é€Ÿåº¦çŽ¯å’Œ 1kHz ä¿æŠ¤ */
 void SpeedLoop_TIM6_Init(void)
 {
     __HAL_RCC_TIM6_CLK_ENABLE();
@@ -79,7 +79,7 @@ void SpeedLoop_TIM6_Init(void)
     htim6.Init.RepetitionCounter = 0;
     HAL_TIM_Base_Init(&htim6);
 
-    HAL_NVIC_SetPriority(TIM6_DAC_IRQn, 2, 0); /* GROUP_4ÏÂÇÀÕ¼ÓÅÏÈ¼¶2£¬µÍÓÚADCµçÁ÷»· */
+    HAL_NVIC_SetPriority(TIM6_DAC_IRQn, 2, 0); /* GROUP_4ä¸‹æŠ¢å ä¼˜å…ˆçº§2ï¼Œä½ŽäºŽADCç”µæµçŽ¯ */
     HAL_NVIC_EnableIRQ(TIM6_DAC_IRQn);
 }
 
@@ -90,61 +90,52 @@ void TIM6_DAC_IRQHandler(void)
 
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
-    static uint8_t speed_loop_cnt = 0U;
-
     if (htim->Instance == TIM6)
     {
+        Motor_State control_state;
+
         Encoder_CNT_Update_MultiTurn();
+        g_motor_speed = Encoder_Speed_1kHz_RPM();
+        g_PMSM_Speed_NowUse_rpm = g_motor_speed;
+        control_state = Motor_GetState();
 
-        speed_loop_cnt++;
-        /* Ã¿ 5ms ¼ÆËãËÙ¶È²¢ÔËÐÐÒ»´ÎËÙ¶È»· (200Hz »ùÏß) */
-        if (speed_loop_cnt >= 5U)
+        if (control_state == motor_state_encoder_run)
         {
-            Motor_State control_state;
-
-            speed_loop_cnt = 0U;
-            g_motor_speed = Encoder_Speed() / (2.0f * PI) * 60.0f;
-            g_PMSM_Speed_NowUse_rpm = g_motor_speed;
-            control_state = Motor_GetState();
-
-            if (control_state == motor_state_encoder_run)
+            /* é¦–æ¬¡ä»Žå¯¹é½æ€åˆ‡å…¥é—­çŽ¯æ—¶ä»Ž 0 rpm èµ·æ­¥æ–œå¡ï¼Œé¿å…è½¬çŸ©å†²å‡» */
+            if (s_last_speed_loop_state != motor_state_encoder_run)
             {
-                /* Ê×´Î´Ó¶ÔÆëÌ¬ÇÐÈë±Õ»·Ê±´Ó 0 rpm Æð²½Ð±ÆÂ£¬±ÜÃâ×ª¾Ø³å»÷ */
-                if (s_last_speed_loop_state != motor_state_encoder_run)
-                {
-                    g_speed_ref_now_rpm = 0.0f;
-                    Motor_SpeedPid_ClearForReverse();
-                    s_last_speed_loop_state = motor_state_encoder_run;
-                }
-
-                Motor_SpeedRefRamp_Update();
-
-                if (g_speed_ref_now_rpm > 0.0f)
-                {
-                    foc_input.Dir = CW;
-                }
-                else if (g_speed_ref_now_rpm < 0.0f)
-                {
-                    foc_input.Dir = CCW;
-                }
-
-                g_speed_pid.SetPoint = g_speed_ref_now_rpm;
-                foc_input.Id_ref = 0.0f;
-                foc_input.Iq_ref = PID_Ctrl(&g_speed_pid, g_PMSM_Speed_NowUse_rpm);
-            }
-            else
-            {
-                s_last_speed_loop_state = control_state;
                 g_speed_ref_now_rpm = 0.0f;
+                Motor_SpeedPid_ClearForReverse();
+                s_last_speed_loop_state = motor_state_encoder_run;
             }
+
+            Motor_SpeedRefRamp_Update();
+
+            if (g_speed_ref_now_rpm > 0.0f)
+            {
+                foc_input.Dir = CW;
+            }
+            else if (g_speed_ref_now_rpm < 0.0f)
+            {
+                foc_input.Dir = CCW;
+            }
+
+            g_speed_pid.SetPoint = g_speed_ref_now_rpm;
+            foc_input.Id_ref = 0.0f;
+            foc_input.Iq_ref = PID_Ctrl(&g_speed_pid, g_PMSM_Speed_NowUse_rpm);
+        }
+        else
+        {
+            s_last_speed_loop_state = control_state;
+            g_speed_ref_now_rpm = 0.0f;
         }
 
-        /* 1kHz ÖÜÆÚ±£»¤¼ì²â */
+        /* 1kHz å‘¨æœŸä¿æŠ¤æ£€æµ‹ */
         Motor_Protect_Check();
     }
     else if (htim->Instance == TIM7)
     {
-        /* TIM7 ×¨ÓÃ HAL 1ms Ê±»ù */
+        /* TIM7 ä¸“ç”¨ HAL 1ms æ—¶åŸº */
         HAL_IncTick();
     }
 }

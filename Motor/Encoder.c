@@ -15,6 +15,12 @@ static float angle_last = 0.0f;
 static float elec_angle_offset = 0.0f; /* 编码器原始CNT零点到转子d轴之间的电角度偏移 */
 static uint8_t z_phase_found = 0;     /* 定义一个标志位，记录是否已经找到过零点 */
 
+/* 1kHz 8ms 滑动窗口测速缓存（存每 1ms 的脉冲增量，天然免疫 Z 相清零跳变） */
+static int32_t s_speed_delta_buf[ENCODER_SPEED_WINDOW_MS] = {0};
+static uint8_t s_speed_buf_idx = 0U;
+static int32_t s_speed_delta_sum = 0;
+static float   s_speed_rpm_lpf = 0.0f;
+
 /**
  * @brief  编码器GPIO和时钟初始化
  */
@@ -50,11 +56,11 @@ void Encoder_Init(void)
 
     TIM_Encoder_InitTypeDef sConfig = {0};
     sConfig.EncoderMode = TIM_ENCODERMODE_TI12;
-    sConfig.IC1Filter = 0; // 滤波值范围0个时钟周期
+    sConfig.IC1Filter = 6; // 输入数字滤波，抑制PWM开关毛刺
     sConfig.IC1Polarity = TIM_ENCODERINPUTPOLARITY_RISING;
     sConfig.IC1Prescaler = TIM_ICPSC_DIV1;
     sConfig.IC1Selection = TIM_ICSELECTION_DIRECTTI; // 手册15.4.7 CC1S
-    sConfig.IC2Filter = 0;
+    sConfig.IC2Filter = 6;
     sConfig.IC2Polarity = TIM_ENCODERINPUTPOLARITY_RISING;
     sConfig.IC2Prescaler = TIM_ICPSC_DIV1;
     sConfig.IC2Selection = TIM_ICSELECTION_DIRECTTI;
@@ -108,8 +114,9 @@ void Encoder_Start(void)
 {
     HAL_TIM_IC_Start(&htim3, TIM_CHANNEL_1); // A
     HAL_TIM_IC_Start(&htim3, TIM_CHANNEL_2); // B
-    // 初始化上次计数值
+    // 初始化上次计数值并清空滑动窗口测速缓存
     cnt_last = (int32_t)__HAL_TIM_GetCounter(&htim3);
+    Encoder_Speed_Reset();
 }
 
 /*  停止编码器   */
@@ -138,6 +145,16 @@ void Encoder_CNT_Update_MultiTurn(void)
     cnt_total = cnt_total + cnt_delta; // 累加多圈得编码器绝对位置
     g_encoder_cnt_total = cnt_total;
     cnt_last = cnt_now;                // 保存本次值供下次使用
+
+    /* 更新 8ms 滑动窗口总脉冲数（O(1) 滑窗，免疫 Z 相清零跳变） */
+    //环形数组:转完一圈回到当前格时，这一格里存的正好是 8 ms 前最老的那一条数据
+    s_speed_delta_sum -= s_speed_delta_buf[s_speed_buf_idx]; //先把最老的数据从总和里减掉（准备踢出窗口）
+    s_speed_delta_buf[s_speed_buf_idx] = cnt_delta;         //再把最新的脉冲增量存入当前格
+    s_speed_delta_sum += cnt_delta;                         //再把最新的数据加到总和里（准备加入窗口）
+    if (++s_speed_buf_idx >= ENCODER_SPEED_WINDOW_MS)      // 8ms 滑动窗口过位归零
+    {
+        s_speed_buf_idx = 0U;
+    }
 }
 
 /*    编码器获取机械角度   */
@@ -235,4 +252,34 @@ float Encoder_Speed(void)
     Encoder_Speed_Filter_Last = Encoder_Speed_Filter_Now;
     angle_last = angle_now;
     return Encoder_Speed_Filter_Now;
+}
+
+/**
+ * @brief  清零 1kHz 滑动窗口测速缓存
+ */
+void Encoder_Speed_Reset(void)
+{
+    uint8_t i;
+
+    for (i = 0U; i < ENCODER_SPEED_WINDOW_MS; i++)
+    {
+        s_speed_delta_buf[i] = 0;
+    }
+    s_speed_buf_idx = 0U;
+    s_speed_delta_sum = 0;
+    s_speed_rpm_lpf = 0.0f;
+}
+
+/**
+ * @brief  1kHz 8ms 滑动窗口测速，直接返回滤波后机械转速 (rpm)
+ */
+float Encoder_Speed_1kHz_RPM(void)
+{
+    /* rpm = (delta_sum / 4000) / (window_ms / 1000) * 60 */
+    const float rpm_per_count = 60000.0f / (ENCODER_CPR * (float)ENCODER_SPEED_WINDOW_MS);//分辨率：计算每个脉冲代表多少 rpm
+    float speed_raw_rpm = (float)s_speed_delta_sum * rpm_per_count;                     //算出原始转速（未滤波）
+
+    s_speed_rpm_lpf = speed_raw_rpm * ENCODER_SPEED_LPF_ALPHA
+                    + s_speed_rpm_lpf * (1.0f - ENCODER_SPEED_LPF_ALPHA);               //一阶低通滤波（指数滑动平均）
+    return s_speed_rpm_lpf;
 }
