@@ -4,6 +4,48 @@
 #include "FreeRTOS.h"
 #include "task.h"
 
+/* 1 = 使用 VOFA+ JustFloat 二进制帧（推荐，省栈/不阻塞）
+ * 0 = 临时切回 printf FireWater 文本格式（调试方便，栈占用大/阻塞） 
+ */
+#define VOFA_USE_JUSTFLOAT      1U
+#define VOFA_JUSTFLOAT_CH_NUM   10U     // 10个通道
+
+#if VOFA_USE_JUSTFLOAT
+/* 10 个 float (40B) + 4B 帧尾 = 44B，天然 4 字节对齐无 padding */
+
+
+//第一步：准备一个“打包箱”（定义结构体）
+typedef struct
+{
+    float ch[VOFA_JUSTFLOAT_CH_NUM];// 10个通道，每个4字节，共40字节
+    uint8_t tail[4];               // 帧尾，4个字节
+}Vofa_JustFloatFrame_t;
+
+
+//第二步：把数据装进箱子
+static void App_VofaSendJustFloat(const float *ch_data)
+{
+    uint32_t i;
+    Vofa_JustFloatFrame_t frame; // 在内存里实例化一个箱子
+    for(i=0;i<VOFA_JUSTFLOAT_CH_NUM;i++)
+    {
+        frame.ch[i]=ch_data[i];// 把要发的10个浮点数，挨个放进箱子的 ch 里
+    }
+
+    //第三步：贴上“封条”（填入帧尾）
+    /* VOFA+ JustFloat 固定帧尾: IEEE-754 +Inf (小端 00 00 80 7F) */
+    frame.tail[0] = 0x00U;
+    frame.tail[1] = 0x00U;
+    frame.tail[2] = 0x80U;
+    frame.tail[3] = 0x7FU;
+
+    //第四步：整箱扔进串口
+    HAL_UART_Transmit(&g_uart1_handle,(uint8_t*)&frame,(uint16_t)sizeof(frame), 10U);/* 阻塞超时 10ms */ 
+}
+
+#endif
+
+
 /* ========================= Watch 调试观测变量 ========================= */
 volatile uint32_t g_rtos_tick_cnt = 0U;
 volatile uint32_t g_hal_tick_cnt = 0U;
@@ -34,6 +76,7 @@ static void App_EmergencyPowerOff(void)
 }
 
 /* ========================= FreeRTOS 安全钩子 ========================== */
+// RTOS 断言失败,立即封波并记录出错文件/行号
 void vApplicationAssertFailed(const char *file, int line)
 {
     App_EmergencyPowerOff();
@@ -46,6 +89,7 @@ void vApplicationAssertFailed(const char *file, int line)
     }
 }
 
+//任务栈溢出,立即封波并记录溢出任务名
 void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)
 {
     (void)xTask;
@@ -58,6 +102,7 @@ void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)
     }
 }
 
+// 内存分配失败,立即封波并记录故障标志
 void vApplicationMallocFailedHook(void)
 {
     App_EmergencyPowerOff();
@@ -176,6 +221,28 @@ static void Task_Monitor(void *pvParameters)
                 g_fast_load_max_percent = 0.0f;
             }
 
+            #if VOFA_USE_JUSTFLOAT
+            {
+                /* VOFA+ JustFloat 10 通道定义：
+                 * I0: Ia (A)           I1: Ib (A)           I2: Ic (A)
+                 * I3: 电角度 (rad)      I4: 实际转速 (rpm)    I5: 斜坡给定转速 (rpm)
+                 * I6: Id (A)           I7: Iq (A)
+                 * I8: 10kHz负载率(%)    I9: 编码器多圈累计位置 (count)
+                 */
+                float vofa_ch[VOFA_JUSTFLOAT_CH_NUM];
+                vofa_ch[0] = I_abc.Ia;
+                vofa_ch[1] = I_abc.Ib;
+                vofa_ch[2] = I_abc.Ic;
+                vofa_ch[3] = encoder_theta;
+                vofa_ch[4] = encoder_speed_rpm;
+                vofa_ch[5] = g_speed_ref_now_rpm;
+                vofa_ch[6] = I_dq.Id;
+                vofa_ch[7] = I_dq.Iq;
+                vofa_ch[8] = g_fast_load_percent;
+                vofa_ch[9] = (float)g_encoder_cnt_total;
+                App_VofaSendJustFloat(vofa_ch);
+            }
+            #else
             printf("%.3f,%.3f,%.3f,%.3f,%.4f,%.2f,%.2f,%.3f,%.3f,%.2f,%.2f,%u,%u,%ld\r\n",
                    I_abc.Ia,
                    I_abc.Ib,
@@ -191,6 +258,7 @@ static void Task_Monitor(void *pvParameters)
                    (unsigned int)state_snapshot,
                    (unsigned int)g_protect.Fault,
                    (long)g_encoder_cnt_total);
+            #endif
         }
 
         /* 每 500ms 刷新一次任务栈高水位，方便 Watch 监控 */
@@ -217,7 +285,7 @@ static void Task_Monitor(void *pvParameters)
 void App_RTOS_Start(void)
 {
     BaseType_t ret;
-
+    //优先级越高数字越大，RTOS 中与中断相反
     ret = xTaskCreate(Task_ServoFSM, "ServoFSM", 256U, NULL, tskIDLE_PRIORITY + 4U, &s_task_fsm_handle);
     configASSERT(ret == pdPASS);
 

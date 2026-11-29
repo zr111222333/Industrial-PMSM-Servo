@@ -4,9 +4,6 @@
             "path": "."
         }
     ],
-    "settings": {
-        "commentTranslate.source": "Google",
-        "commentTranslate.hover.enabled": true
-    },
+    "settings": {},
     "extensions": {}
 }

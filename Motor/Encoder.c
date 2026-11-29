@@ -92,7 +92,7 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
 {
     if (GPIO_Pin == Encoder_Z_Pin)
     {
-        g_encoder_z_cnt++;
+        g_encoder_z_cnt++;      // 记录Z相上升沿触发次数
         if (z_phase_found == 0) /* 只有开机第一次找机械零点时执行 */
         {
             // 记录此时的CNT作为零点偏置
@@ -193,12 +193,33 @@ float Encoder_ElecAngle(uint8_t calibrate_enable)
     * 不使用Encoder_Angle()，避免受到Z相机械零点cnt_offset影响。
     */
     // float elec_angle = Encoder_Angle() * MOTOR_POLE_PAIRS; // 电角度 = 机械角度 * 极对数
+
+
+
+    /*
+    //缺点：充斥着浮点乘除法运算,fmodf()是浮点运算，速度慢，且在STM32F4上没有硬件浮点单元时，fmodf()会调用软件库函数，速度更慢
     float mech_angle_raw =(float)Encoder_Get_Cnt() / (float)(Encoder_Period + 1U) * 2.0f * PI;
-    /* 原始编码器机械角度转换为电角度 */
+    // 原始编码器机械角度转换为电角度
     float elec_angle = fmodf( mech_angle_raw * 4.0f, 2.0f * PI );             // fmodf：elec_angle对2PI其余
-    /* 角度归一化到0~2π */
+    // 角度归一化到0~2π 
     if (elec_angle < 0.0f)
         elec_angle = 2.0f * PI + elec_angle;
+    */
+
+    
+    //浮点 fmodf() 改整数取模
+    //优点：整数运算，速度快，且在STM32F4上没有硬件浮点单元时，速度更快
+    //根据取模运算（取余）的数学性质：(A×X)mod(A×Y)=A×(XmodY)
+    //纯 32 位无符号运算（uint32_t % uint32_t）是最高效的,所以不用int16_t
+    const uint32_t cpr= (uint32_t)(Encoder_Period + 1U); //cpr 的全称是 Counts Per Revolution（每转计数）
+    uint32_t raw_cnt = (uint32_t)__HAL_TIM_GetCounter(&htim3);
+    uint32_t elec_cnt= (raw_cnt * (uint32_t)MOTOR_POLE_PAIRS) % cpr; //电角度对应的编码器计数值,结果恒在 0~3999
+    float elec_angle=(float)elec_cnt * ((2.0f * PI) / (float)cpr);         /* 结果恒在 [0, 2π) */
+
+    
+    
+
+
     /* 转子对齐完成时，记录转子d轴对应的编码器电角度 */
     if (calibrate_enable == Encoder_elec_angel_calibrate)
     {

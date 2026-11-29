@@ -10,7 +10,7 @@
 MotorADC_RawTypeDef ADC_Raw;
 
 
-uint16_t g_adc_dma_buf[2] = {0}; // 母线电压、温度
+volatile uint16_t g_adc_dma_buf[2] = {0}; // 母线电压、温度
 
 /* 10kHz快速控制中断执行时间和占用率，供Keil Watch观察 */
 volatile uint32_t g_adc_seq = 0U;
@@ -213,7 +213,7 @@ void Motor_ADC_Init(void)
 void Motor_ADC_Start(void)
 {
     /* 启动规则组DMA */
-    HAL_ADC_Start_DMA(&hadc1, (uint32_t *)g_adc_dma_buf, 2);
+    HAL_ADC_Start_DMA(&hadc1, (uint32_t *)(uintptr_t)g_adc_dma_buf, 2);
     /* 启动注入组，先让从机"就位等待"，最后再启动主机触发,ADC1开中断，ADC2/3同步触发 */
     HAL_ADCEx_InjectedStart(&hadc2);
     HAL_ADCEx_InjectedStart(&hadc3);
